@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -32,10 +32,17 @@ import { ApiKeysController } from './api-keys.controller';
       provide: REDIS_CLIENT,
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
-        return new Redis({
+        const logger = new Logger('RedisClient');
+        const client = new Redis({
           host: config.get<string>('REDIS_HOST', '127.0.0.1'),
           port: config.get<number>('REDIS_PORT', 6379),
         });
+
+        client.on('error', (err) => {
+          logger.error(`Redis connection error: ${err.message}`);
+        });
+
+        return client;
       },
     },
     AuthService,

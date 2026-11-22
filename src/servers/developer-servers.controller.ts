@@ -1,16 +1,93 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
-import { ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Param, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
+import {
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import { ApiKeyGuard } from '../developers/guards/api-key.guard';
 import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
+import { ServersService } from './servers.service';
+import {
+  QueryServersDto,
+  QueryServersMapsDto,
+  ServerChartQueryDto,
+  ServerHistoryQueryDto,
+  ServerRankHistoryQueryDto,
+} from './dto/query-servers.dto';
+import {
+  ServerChartResponseDto,
+  ServerDetailDto,
+  ServerMapDto,
+  ServerRankChartResponseDto,
+  ServersListResponseDto,
+  ServerUptimeChartResponseDto,
+} from './dto/server-response.dto';
 
 @ApiTags('v1/servers')
 @ApiSecurity('X-API-Key')
+@ApiUnauthorizedResponse({ description: 'Missing, invalid, or revoked API key' })
+@ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
 @UseGuards(ApiKeyGuard, RateLimitGuard)
-@Controller({ version: '1', path: 'servers' })
+@Controller({ path: 'servers', version: '1' })
 export class DeveloperServersController {
-  
+  constructor(private readonly serversService: ServersService) {}
+
   @Get()
-  getServers() {
-    return "Список серверів для зовнішніх розробників";
+  @ApiOperation({ summary: 'Get paginated list of game servers' })
+  @ApiOkResponse({ type: ServersListResponseDto })
+  findAll(@Query() query: QueryServersDto): Promise<ServersListResponseDto> {
+    return this.serversService.findAll(query);
+  }
+
+  @Get('maps')
+  @ApiOperation({ summary: 'Get unique maps list for a game' })
+  @ApiOkResponse({ type: [ServerMapDto] })
+  findMaps(@Query() query: QueryServersMapsDto): Promise<ServerMapDto[]> {
+    return this.serversService.findMaps(query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get server details by ID' })
+  @ApiOkResponse({ type: ServerDetailDto })
+  @ApiNotFoundResponse({ description: 'Server not found' })
+  findOne(@Param('id', ParseIntPipe) id: number): Promise<ServerDetailDto> {
+    return this.serversService.findOne(id);
+  }
+
+  @Get(':id/chart')
+  @ApiOperation({ summary: 'Get online players history chart for a server' })
+  @ApiOkResponse({ type: ServerChartResponseDto })
+  @ApiNotFoundResponse({ description: 'Server not found' })
+  findChart(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: ServerChartQueryDto,
+  ): Promise<ServerChartResponseDto> {
+    return this.serversService.findChart(id, query);
+  }
+
+  @Get(':id/rank-chart')
+  @ApiOperation({ summary: 'Get rank history chart for a server' })
+  @ApiOkResponse({ type: ServerRankChartResponseDto })
+  @ApiNotFoundResponse({ description: 'Server not found' })
+  findRankChart(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: ServerRankHistoryQueryDto,
+  ): Promise<ServerRankChartResponseDto> {
+    return this.serversService.findRankChart(id, query);
+  }
+
+  @Get(':id/uptime-chart')
+  @ApiOperation({ summary: 'Get uptime/downtime history chart for a server' })
+  @ApiOkResponse({ type: ServerUptimeChartResponseDto })
+  @ApiNotFoundResponse({ description: 'Server not found' })
+  findUptimeChart(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: ServerHistoryQueryDto,
+  ): Promise<ServerUptimeChartResponseDto> {
+    return this.serversService.findUptimeChart(id, query);
   }
 }
