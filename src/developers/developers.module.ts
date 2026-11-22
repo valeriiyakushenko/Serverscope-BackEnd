@@ -10,6 +10,8 @@ import { RateLimitGuard, REDIS_CLIENT } from './guards/rate-limit.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
+import { ApiKeysService } from './api-keys.service';
+import { ApiKeysController } from './api-keys.controller';
 
 @Module({
   imports: [
@@ -24,7 +26,7 @@ import { AuthController } from './auth.controller';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, ApiKeysController],
   providers: [
     {
       provide: REDIS_CLIENT,
@@ -37,6 +39,7 @@ import { AuthController } from './auth.controller';
       },
     },
     AuthService,
+    ApiKeysService,
     ApiKeyGuard,
     RateLimitGuard,
     JwtAuthGuard,
