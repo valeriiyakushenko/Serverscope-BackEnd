@@ -1,4 +1,11 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, CreateDateColumn, JoinColumn } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  CreateDateColumn,
+  JoinColumn,
+} from 'typeorm';
 import { Developer } from './developer.entity';
 
 @Entity('api_keys')
@@ -18,7 +25,9 @@ export class ApiKey {
   @Column({ default: false })
   is_revoked: boolean;
 
-  @ManyToOne(() => Developer, (developer) => developer.apiKeys, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Developer, (developer) => developer.apiKeys, {
+    onDelete: 'CASCADE',
+  })
   @JoinColumn({ name: 'developer_id' })
   developer: Developer;
 

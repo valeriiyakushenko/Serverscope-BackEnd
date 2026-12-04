@@ -9,7 +9,7 @@ async function bootstrap() {
 
   app.enableVersioning({
     type: VersioningType.URI,
-  })
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -27,10 +27,7 @@ async function bootstrap() {
       'Backend API for Serverscope — Steam game server tracking service',
     )
     .setVersion('1.0')
-    .addApiKey(
-      { type: 'apiKey', name: 'X-API-Key', in: 'header' },
-      'X-API-Key',
-    )
+    .addApiKey({ type: 'apiKey', name: 'X-API-Key', in: 'header' }, 'X-API-Key')
     .addBearerAuth()
     .build();
 

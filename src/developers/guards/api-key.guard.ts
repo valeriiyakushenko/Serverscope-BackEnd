@@ -30,7 +30,7 @@ export class ApiKeyGuard implements CanActivate {
 
     const keyRecord = await this.apiKeyRepository.findOne({
       where: { key_hash: keyHash },
-      relations: {developer: true},
+      relations: { developer: true },
     });
 
     if (!keyRecord || keyRecord.is_revoked) {

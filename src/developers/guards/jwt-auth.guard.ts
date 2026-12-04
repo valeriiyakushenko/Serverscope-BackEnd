@@ -21,15 +21,16 @@ export class JwtAuthGuard implements CanActivate {
     const authHeader = request.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Missing or invalid Authorization header');
+      throw new UnauthorizedException(
+        'Missing or invalid Authorization header',
+      );
     }
 
     const token = authHeader.slice(7);
 
     try {
-      const payload = await this.jwtService.verifyAsync<JwtDeveloperPayload>(
-        token,
-      );
+      const payload =
+        await this.jwtService.verifyAsync<JwtDeveloperPayload>(token);
       request['developer'] = payload;
       return true;
     } catch {

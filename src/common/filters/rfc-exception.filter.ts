@@ -1,4 +1,9 @@
-import { ExceptionFilter, Catch, ArgumentsHost, HttpException } from '@nestjs/common';
+import {
+  ExceptionFilter,
+  Catch,
+  ArgumentsHost,
+  HttpException,
+} from '@nestjs/common';
 import { Response, Request } from 'express';
 
 @Catch(HttpException)
@@ -11,10 +16,13 @@ export class RfcExceptionFilter implements ExceptionFilter {
     const exceptionResponse = exception.getResponse();
 
     response.status(status).json({
-      type: "about:blank",
+      type: 'about:blank',
       title: exception.message || 'Error',
       status: status,
-      detail: typeof exceptionResponse === 'object' ? (exceptionResponse as any).message : exceptionResponse,
+      detail:
+        typeof exceptionResponse === 'object'
+          ? (exceptionResponse as { message?: string | string[] }).message
+          : exceptionResponse,
       instance: request.url,
     });
   }

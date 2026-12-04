@@ -1,4 +1,11 @@
-import { Controller, Get, Param, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -29,7 +36,9 @@ import {
 
 @ApiTags('v1/servers')
 @ApiSecurity('X-API-Key')
-@ApiUnauthorizedResponse({ description: 'Missing, invalid, or revoked API key' })
+@ApiUnauthorizedResponse({
+  description: 'Missing, invalid, or revoked API key',
+})
 @ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
 @UseGuards(ApiKeyGuard, RateLimitGuard)
 @Controller({ path: 'servers', version: '1' })

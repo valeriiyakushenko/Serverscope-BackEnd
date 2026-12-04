@@ -83,15 +83,14 @@ export class RateLimitGuard implements CanActivate {
     const redisKey = `rate_limit:key:${apiKey.id}`;
     const nowInSeconds = Date.now() / 1000;
 
-    const [allowed, remaining, retryAfter, resetAfter] =
-      (await this.redis.eval(
-        TOKEN_BUCKET_LUA,
-        1,
-        redisKey,
-        config.capacity,
-        config.refillPerSec,
-        nowInSeconds,
-      )) as [number, number, number, number];
+    const [allowed, remaining, retryAfter, resetAfter] = (await this.redis.eval(
+      TOKEN_BUCKET_LUA,
+      1,
+      redisKey,
+      config.capacity,
+      config.refillPerSec,
+      nowInSeconds,
+    )) as [number, number, number, number];
 
     response.setHeader('X-RateLimit-Limit', config.capacity);
     response.setHeader('X-RateLimit-Remaining', remaining);
