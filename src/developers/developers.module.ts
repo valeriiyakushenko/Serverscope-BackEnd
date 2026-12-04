@@ -33,13 +33,24 @@ import { ApiKeysController } from './api-keys.controller';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
         const logger = new Logger('RedisClient');
+        // Fail fast instead of queueing commands while Redis is down
         const client = new Redis({
           host: config.get<string>('REDIS_HOST', '127.0.0.1'),
           port: config.get<number>('REDIS_PORT', 6379),
+          enableOfflineQueue: false,
+          maxRetriesPerRequest: 1,
         });
 
+        // Log each outage once, not every reconnect attempt
+        let down = false;
         client.on('error', (err) => {
+          if (down) return;
+          down = true;
           logger.error(`Redis connection error: ${err.message}`);
+        });
+        client.on('ready', () => {
+          if (down) logger.log('Redis connection restored');
+          down = false;
         });
 
         return client;
