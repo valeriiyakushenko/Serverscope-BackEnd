@@ -19,7 +19,7 @@ import { ApiKeysController } from './api-keys.controller';
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET', 'dev_fallback_secret'),
+        secret: config.getOrThrow<string>('JWT_SECRET'),
         signOptions: {
           expiresIn: 60 * 60 * 24 * 7,
         },
