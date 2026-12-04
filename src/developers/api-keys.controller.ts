@@ -1,0 +1,59 @@
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseIntPipe,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import type { Request } from 'express';
+import { ApiKeysService } from './api-keys.service';
+import { JwtAuthGuard, JwtDeveloperPayload } from './guards/jwt-auth.guard';
+
+@ApiTags('v1/keys')
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'Missing or invalid JWT token' })
+@UseGuards(JwtAuthGuard)
+@Controller({ path: 'keys', version: '1' })
+export class ApiKeysController {
+  constructor(private readonly apiKeysService: ApiKeysService) {}
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Generate a new API key (shown only once)' })
+  @ApiCreatedResponse({ description: 'API key successfully generated' })
+  create(@Req() req: Request) {
+    const developer = req['developer'] as JwtDeveloperPayload;
+    return this.apiKeysService.createKey(developer.sub);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List all API keys of the authenticated developer' })
+  @ApiOkResponse({ description: 'List of API keys metadata' })
+  findAll(@Req() req: Request) {
+    const developer = req['developer'] as JwtDeveloperPayload;
+    return this.apiKeysService.getDeveloperKeys(developer.sub);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Revoke an API key by ID' })
+  @ApiOkResponse({ description: 'API key successfully revoked' })
+  @ApiNotFoundResponse({ description: 'API key not found' })
+  revoke(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+    const developer = req['developer'] as JwtDeveloperPayload;
+    return this.apiKeysService.revokeKey(developer.sub, id);
+  }
+}
