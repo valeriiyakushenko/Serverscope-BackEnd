@@ -5,7 +5,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseIntPipe,
   Post,
   Req,
   UseGuards,
@@ -20,6 +19,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { ParseIdPipe } from '../common/parse-id.pipe';
 import { ApiKeysService } from './api-keys.service';
 import { JwtAuthGuard, JwtDeveloperPayload } from './guards/jwt-auth.guard';
 
@@ -52,7 +52,7 @@ export class ApiKeysController {
   @ApiOperation({ summary: 'Revoke an API key by ID' })
   @ApiOkResponse({ description: 'API key successfully revoked' })
   @ApiNotFoundResponse({ description: 'API key not found' })
-  revoke(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+  revoke(@Req() req: Request, @Param('id', ParseIdPipe) id: number) {
     const developer = req['developer'] as JwtDeveloperPayload;
     return this.apiKeysService.revokeKey(developer.sub, id);
   }

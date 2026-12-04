@@ -1,11 +1,4 @@
-import {
-  Controller,
-  Get,
-  Param,
-  ParseIntPipe,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -17,6 +10,7 @@ import {
 } from '@nestjs/swagger';
 import { ApiKeyGuard } from '../developers/guards/api-key.guard';
 import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
+import { ParseIdPipe } from '../common/parse-id.pipe';
 import { ServersService } from './servers.service';
 import {
   QueryServersDto,
@@ -63,7 +57,7 @@ export class DeveloperServersController {
   @ApiOperation({ summary: 'Get server details by ID' })
   @ApiOkResponse({ type: ServerDetailDto })
   @ApiNotFoundResponse({ description: 'Server not found' })
-  findOne(@Param('id', ParseIntPipe) id: number): Promise<ServerDetailDto> {
+  findOne(@Param('id', ParseIdPipe) id: number): Promise<ServerDetailDto> {
     return this.serversService.findOne(id);
   }
 
@@ -72,7 +66,7 @@ export class DeveloperServersController {
   @ApiOkResponse({ type: ServerChartResponseDto })
   @ApiNotFoundResponse({ description: 'Server not found' })
   findChart(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', ParseIdPipe) id: number,
     @Query() query: ServerChartQueryDto,
   ): Promise<ServerChartResponseDto> {
     return this.serversService.findChart(id, query);
@@ -83,7 +77,7 @@ export class DeveloperServersController {
   @ApiOkResponse({ type: ServerRankChartResponseDto })
   @ApiNotFoundResponse({ description: 'Server not found' })
   findRankChart(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', ParseIdPipe) id: number,
     @Query() query: ServerRankHistoryQueryDto,
   ): Promise<ServerRankChartResponseDto> {
     return this.serversService.findRankChart(id, query);
@@ -94,7 +88,7 @@ export class DeveloperServersController {
   @ApiOkResponse({ type: ServerUptimeChartResponseDto })
   @ApiNotFoundResponse({ description: 'Server not found' })
   findUptimeChart(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', ParseIdPipe) id: number,
     @Query() query: ServerHistoryQueryDto,
   ): Promise<ServerUptimeChartResponseDto> {
     return this.serversService.findUptimeChart(id, query);
