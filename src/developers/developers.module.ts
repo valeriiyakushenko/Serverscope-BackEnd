@@ -36,7 +36,8 @@ import { ApiKeysController } from './api-keys.controller';
         // Fail fast instead of queueing commands while Redis is down
         const client = new Redis({
           host: config.get<string>('REDIS_HOST', '127.0.0.1'),
-          port: config.get<number>('REDIS_PORT', 6379),
+          port: Number(config.get<string>('REDIS_PORT', '6379')),
+          password: config.get<string>('REDIS_PASSWORD') || undefined,
           enableOfflineQueue: false,
           maxRetriesPerRequest: 1,
         });
