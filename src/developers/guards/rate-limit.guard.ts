@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Request, Response } from 'express';
 import Redis from 'ioredis';
 import { ApiKey } from '../api-key.entity';
@@ -22,6 +23,18 @@ const TARIFF_LIMITS: Record<string, TariffConfig> = {
   pro: { capacity: 100, refillPerSec: 100 / 60 },
   enterprise: { capacity: 1000, refillPerSec: 1000 / 60 },
 };
+
+// Requests without a key are limited per IP.
+// site: a server page is 5 requests and search fires one per keystroke,
+// so a burst of 60 is never hit by a person, while 1/s caps scraping.
+// auth: 5 login or register attempts per minute against password guessing.
+const IP_LIMITS = {
+  site: { capacity: 60, refillPerSec: 1 },
+  auth: { capacity: 5, refillPerSec: 5 / 60 },
+} satisfies Record<string, TariffConfig>;
+
+export const RateLimitTier =
+  Reflector.createDecorator<keyof typeof IP_LIMITS>();
 
 const TOKEN_BUCKET_LUA = `
 local key = KEYS[1]
@@ -66,6 +79,7 @@ export class RateLimitGuard implements CanActivate {
   constructor(
     @Inject(REDIS_CLIENT)
     private readonly redis: Redis,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -75,12 +89,20 @@ export class RateLimitGuard implements CanActivate {
 
     // Дані ключа сюди вже поклав попередній ApiKeyGuard
     const apiKey = request['apiKey'] as ApiKey | undefined;
-    if (!apiKey) {
-      return true;
+    let config: TariffConfig;
+    let redisKey: string;
+    if (apiKey) {
+      config = TARIFF_LIMITS[apiKey.tariff] ?? TARIFF_LIMITS.free;
+      redisKey = `rate_limit:key:${apiKey.id}`;
+    } else {
+      const tier =
+        this.reflector.getAllAndOverride(RateLimitTier, [
+          context.getHandler(),
+          context.getClass(),
+        ]) ?? 'site';
+      config = IP_LIMITS[tier];
+      redisKey = `rate_limit:ip:${tier}:${request.ip}`;
     }
-
-    const config = TARIFF_LIMITS[apiKey.tariff] ?? TARIFF_LIMITS.free;
-    const redisKey = `rate_limit:key:${apiKey.id}`;
     const nowInSeconds = Date.now() / 1000;
 
     let result: [number, number, number, number];

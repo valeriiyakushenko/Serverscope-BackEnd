@@ -1,6 +1,7 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ParseIdPipe } from '../common/parse-id.pipe';
+import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
 import { ServersService } from './servers.service';
 import {
   QueryServersDto,
@@ -19,6 +20,7 @@ import {
 } from './dto/server-response.dto';
 
 @ApiTags('Servers')
+@UseGuards(RateLimitGuard)
 @Controller('servers')
 export class ServersController {
   constructor(private readonly serversService: ServersService) {}

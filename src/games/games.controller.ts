@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -7,11 +7,13 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ParseIdPipe } from '../common/parse-id.pipe';
+import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
 import { GamesService } from './games.service';
 import { QueryGamesDto } from './dto/query-games.dto';
 import { GameDto, GamesListResponseDto } from './dto/game-response.dto';
 
 @ApiTags('Games')
+@UseGuards(RateLimitGuard)
 @Controller('games')
 export class GamesController {
   constructor(private readonly gamesService: GamesService) {}

@@ -1,16 +1,28 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDeveloperDto, RegisterDeveloperDto } from './dto/auth.dto';
+import { RateLimitGuard, RateLimitTier } from './guards/rate-limit.guard';
 
 @ApiTags('v1/auth')
+@ApiTooManyRequestsResponse({ description: 'Too many attempts from this IP' })
+@RateLimitTier('auth')
+@UseGuards(RateLimitGuard)
 @Controller({ path: 'auth', version: '1' })
 export class AuthController {
   constructor(private readonly authService: AuthService) {}

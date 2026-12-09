@@ -22,11 +22,12 @@ import type { Request } from 'express';
 import { ParseIdPipe } from '../common/parse-id.pipe';
 import { ApiKeysService } from './api-keys.service';
 import { JwtAuthGuard, JwtDeveloperPayload } from './guards/jwt-auth.guard';
+import { RateLimitGuard } from './guards/rate-limit.guard';
 
 @ApiTags('v1/keys')
 @ApiBearerAuth()
 @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT token' })
-@UseGuards(JwtAuthGuard)
+@UseGuards(RateLimitGuard, JwtAuthGuard)
 @Controller({ path: 'keys', version: '1' })
 export class ApiKeysController {
   constructor(private readonly apiKeysService: ApiKeysService) {}
