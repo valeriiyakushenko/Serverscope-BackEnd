@@ -1,6 +1,14 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Query,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ParseIdPipe } from '../common/parse-id.pipe';
+import { RedisCacheInterceptor } from '../common/redis-cache.interceptor';
 import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
 import { ServersService } from './servers.service';
 import {
@@ -21,6 +29,7 @@ import {
 
 @ApiTags('Servers')
 @UseGuards(RateLimitGuard)
+@UseInterceptors(RedisCacheInterceptor)
 @Controller('servers')
 export class ServersController {
   constructor(private readonly serversService: ServersService) {}

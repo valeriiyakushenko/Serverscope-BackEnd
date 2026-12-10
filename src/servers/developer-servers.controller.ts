@@ -1,4 +1,11 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Query,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -11,6 +18,7 @@ import {
 import { ApiKeyGuard } from '../developers/guards/api-key.guard';
 import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
 import { ParseIdPipe } from '../common/parse-id.pipe';
+import { RedisCacheInterceptor } from '../common/redis-cache.interceptor';
 import { ServersService } from './servers.service';
 import {
   QueryServersDto,
@@ -35,6 +43,7 @@ import {
 })
 @ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
 @UseGuards(ApiKeyGuard, RateLimitGuard)
+@UseInterceptors(RedisCacheInterceptor)
 @Controller({ path: 'servers', version: '1' })
 export class DeveloperServersController {
   constructor(private readonly serversService: ServersService) {}
