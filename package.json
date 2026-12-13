@@ -1,10 +1,10 @@
 {
   "name": "serverscope-backend",
   "version": "0.0.1",
-  "description": "",
+  "description": "Serverscope REST API: Steam game servers, online charts and ratings, with API keys, rate limits and a Redis cache",
   "author": "",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
