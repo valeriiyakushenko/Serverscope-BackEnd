@@ -1,98 +1,160 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Serverscope BackEnd
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+[![deploy](https://github.com/valeriiyakushenko/Serverscope-BackEnd/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/valeriiyakushenko/Serverscope-BackEnd/actions/workflows/deploy.yml)
+![NestJS 11](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
+![TypeScript 5](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-cache%20%C2%B7%20limits-FF4438?logo=redis&logoColor=white)
+![Swagger](https://img.shields.io/badge/OpenAPI-Swagger-85EA2D?logo=swagger&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-image-2496ED?logo=docker&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+The REST API of Serverscope. It serves games, servers and their online, rank and uptime charts to our website and, with an API key, to other developers.
 
-## Description
+It is one of the three parts of **Serverscope**: [Worker](https://github.com/valeriiyakushenko/Serverscope-Worker) (data collector) · BackEnd · [FrontEnd](https://github.com/valeriiyakushenko/Serverscope-FrontEnd) (website).
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+![Swagger UI of the Serverscope API](docs/swagger.png)
 
-## Project setup
+## How Serverscope fits together
 
-```bash
-$ npm install
+```mermaid
+flowchart LR
+    steam["Steam Web API"] -->|every 15 min| worker["Worker<br/>collect · store · rank · forecast"]
+    worker -->|writes| db[("PostgreSQL")]
+    db -->|reads| api["<b>BackEnd</b><br/>REST API"]
+    api <-->|cache · rate limits| redis[("Redis")]
+    api -->|HTTP| web["FrontEnd<br/>website"]
+
+    classDef current fill:#257de0,stroke:#1757ac,color:#ffffff
+    class api current
 ```
 
-## Compile and run the project
+The Worker is the only part that calls Steam and writes collected data. The BackEnd only reads those tables. It writes to just two tables of its own: developer accounts and API keys. The website talks only to the BackEnd.
+
+## What it does
+
+**Two ways in.** The website uses open routes (`/games`, `/servers`) that are limited by IP. Other developers use `/v1` with an `X-API-Key` header and a limit per key. Both read the same data with the same queries. The full API is described in Swagger at `/api/docs`.
+
+| Route | What it returns |
+|---|---|
+| `GET /games`, `/games/:appid` | the 15 games: players and servers now, last 24 hours by hour |
+| `GET /servers?appid=…` | servers of a game: search, filters by IP, map, online, VAC, sorting by rank, players or name |
+| `GET /servers/maps?appid=…` | maps with at least N servers |
+| `GET /servers/:id` | one server with its rank, popularity and stability |
+| `GET /servers/:id/chart` | online for 24 h (15-minute steps) or 3, 7, 30 days (hourly) |
+| `GET /servers/:id/rank-chart` | daily rank, score and uptime for 3, 7, 30 days |
+| `GET /servers/:id/uptime-chart` | share of time with players, by hour or by day |
+| `/v1/servers…` | the same six server routes, with an API key |
+| `POST /v1/auth/register`, `/login` | developer account, JWT for 7 days |
+| `POST`, `GET /v1/keys`, `DELETE /v1/keys/:id` | issue, list and revoke API keys |
+
+**API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
+
+**Rate limiting.** It is a token bucket in Redis. One Lua script reads, refills and spends the bucket atomically, so parallel requests cannot overspend it. Every answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. A request over the limit gets `429` with `Retry-After`.
+
+| Bucket | Size | Refill | Applies to |
+|---|---|---|---|
+| key, `free` | 10 | 10 per minute | `/v1/servers…` (every new key is `free`) |
+| key, `pro` / `enterprise` | 100 / 1000 | the same per minute | defined, not issued yet |
+| IP, `site` | 60 | 1 per second | website routes and `/v1/keys` |
+| IP, `auth` | 5 | 5 per minute | register and login, against password guessing |
+
+A server page on the site takes 5 requests, and search sends one per keystroke. A bucket of 60 is enough for a person, while 1 request per second stops scraping.
+
+**Response cache in Redis.** GET answers of the game and server routes are cached whole, with the request URL as the key. New data arrives every 15 minutes, and a collection ends about 2 minutes into its slot (at most 147 s on 10 Dec 2026). So every cached answer expires at minute 5 of the next slot (:05, :20, :35, :50), and stale data lives at most about 3 minutes after a collection. Limits are checked before the cache, so a cached answer still needs a valid key. Errors are not cached. The `X-Cache: HIT | MISS` header shows which one you got. Our first rough check was made on 10 Dec 2026 from a laptop over a VPN to the server, with 187 ms per round trip. The median for a 7-day online chart went from 1078 ms to 378 ms with the cache, and the cached answer matched the uncached one byte for byte.
+
+**Works without Redis.** If Redis is down, every request is served from the database, without limits and without cache. `CACHE_ENABLED=false` turns the cache off on purpose, for load tests with and without it.
+
+**Honest charts.** Charts include only finished intervals. A 15-minute slot without the server counts as 0 players, because the Worker stores only servers that have players. A day without a rating calculation is `null`, not 0, so a gap in the data does not look like a dead server.
+
+**Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. In search, `%`, `_` and `\` are matched literally.
+
+### In progress
+
+- `/v1/games` and routes for online forecasts and anomaly flags. The Worker already computes the forecasts.
+- Moving the charts to the Worker's new tiered tables.
+
+## Quick start
+
+You need Node.js 24 (the version in the Docker image) and a PostgreSQL database filled by the [Worker](https://github.com/valeriiyakushenko/Serverscope-Worker). Redis is optional.
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+git clone https://github.com/valeriiyakushenko/Serverscope-BackEnd.git
+cd Serverscope-BackEnd
+npm ci
+cp .env.example .env          # database, Redis, JWT_SECRET
+npm run migration:run         # creates the developers and api_keys tables
+npm run start:dev             # http://localhost:3000, Swagger at /api/docs
 ```
 
-## Run tests
+| Script | What it does |
+|---|---|
+| `npm run start:dev` | start with watch mode |
+| `npm run build`, `npm run start:prod` | build to `dist/` and run it |
+| `npm test` | unit tests of the rate limiter and the cache (Jest) |
+| `npm run lint` | ESLint with Prettier |
+| `npm run migration:run` | apply this service's migrations |
+
+A local run never migrates the database on its own. Migrations run on start only with `NODE_ENV=production`, which is set in the Docker image.
+
+<details>
+<summary><b>Environment variables</b></summary>
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `DB_HOST`, `DB_PORT` | no | `localhost`, `5432` | PostgreSQL |
+| `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME` | yes | — | database credentials |
+| `PORT` | no | `3000` | HTTP port |
+| `REDIS_HOST`, `REDIS_PORT` | no | `127.0.0.1`, `6379` | Redis for limits and cache |
+| `REDIS_PASSWORD` | no | — | Redis password |
+| `CACHE_ENABLED` | no | `true` | `false` turns the response cache off |
+| `JWT_SECRET` | yes | — | signs developer tokens; the app does not start without it |
+
+</details>
+
+<details>
+<summary><b>Docker and deployment</b></summary>
+
+The image is built in two stages. The first runs `npm test` and `npm run build`, so a failing test means no image. The final image has only production dependencies and `dist/`, and runs as the `node` user on port 3000.
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+docker build -t serverscope-backend .
+docker run -d --env-file .env -p 3000:3000 serverscope-backend
 ```
 
-## Deployment
+We work in `dev`. A push to `main` is a deploy: [GitHub Actions](.github/workflows/deploy.yml) builds the image and publishes it to GitHub Container Registry, and Watchtower installs it on our server.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+</details>
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+<details>
+<summary><b>Response shapes</b></summary>
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+- Game: `id, appid, name, image_link, players, servers, hourly_online[24], updated_at`
+- Server: `id, ip, queryPort, gamePort, name, appid, map, isSecure, isDedicated, os, region, maxPlayers, players, rank, hourlyOnline[24], isOnline, version, lastSeenAt, updatedAt, popularity, stability`
+- Lists: `{ data, total, page, limit }` (servers also return `totalPages`). Up to 100 items per page.
+- Charts: `{ points: [...] }` with `time` and the values of each point.
+
+</details>
+
+## Project structure
+
+```
+src/
+  main.ts           bootstrap: URI versioning, validation, error filter, Swagger
+  app.module.ts     config, TypeORM, modules
+  games/            /games
+  servers/          /servers and /v1/servers: lists, maps, charts
+  developers/       /v1/auth and /v1/keys, API key, JWT and rate-limit guards
+  common/           Redis cache, error filter, id validation
+  migrations/       developers and api_keys tables
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+## Authors
 
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+- **Valerii Yakushenko** ([@valeriiyakushenko](https://github.com/valeriiyakushenko)): architecture, BackEnd, Worker, database, infrastructure, rating, forecasting
+- **Sofiia Podopryhora** ([@sofiiapodopryhora](https://github.com/sofiiapodopryhora)): design, math models, rating, forecasting
+- **Yaroslav Olefirenko** ([@fineput](https://github.com/fineput)): website, public API
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+[MIT](LICENSE)
