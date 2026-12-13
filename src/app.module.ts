@@ -9,6 +9,7 @@ import { ServerRanking } from './servers/server-ranking.entity';
 import { DevelopersModule } from './developers/developers.module';
 import { ApiKey } from './developers/api-key.entity';
 import { Developer } from './developers/developer.entity';
+import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-CreateDeveloperTables';
 
 @Module({
   imports: [
@@ -27,6 +28,9 @@ import { Developer } from './developers/developer.entity';
         database: config.get<string>('DB_NAME'),
         entities: [Game, Server, ServerRanking, Developer, ApiKey],
         synchronize: false,
+        // the production image has no ts-node, so pending migrations are applied on start
+        migrations: [CreateDeveloperTables1794567555884],
+        migrationsRun: true,
       }),
     }),
     GamesModule,
