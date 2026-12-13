@@ -28,9 +28,10 @@ import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-C
         database: config.get<string>('DB_NAME'),
         entities: [Game, Server, ServerRanking, Developer, ApiKey],
         synchronize: false,
-        // the production image has no ts-node, so pending migrations are applied on start
+        // the production image has no ts-node, so it applies pending migrations on start;
+        // a local run (no NODE_ENV=production) never migrates the shared live database
         migrations: [CreateDeveloperTables1794567555884],
-        migrationsRun: true,
+        migrationsRun: process.env.NODE_ENV === 'production',
       }),
     }),
     GamesModule,
