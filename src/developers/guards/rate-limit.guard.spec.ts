@@ -1,4 +1,5 @@
 import { ExecutionContext, HttpException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import Redis from 'ioredis';
 import { RateLimitGuard } from './rate-limit.guard';
@@ -7,6 +8,7 @@ function run(
   evalResult: () => Promise<unknown>,
   request: Record<string, unknown>,
   tier?: string,
+  exemptIps?: string,
 ) {
   const evalMock = jest.fn(evalResult);
   const headers: Record<string, unknown> = {};
@@ -21,9 +23,11 @@ function run(
     getClass: () => undefined,
   } as unknown as ExecutionContext;
   const reflector = { getAllAndOverride: () => tier } as unknown as Reflector;
+  const config = { get: () => exemptIps } as unknown as ConfigService;
   const guard = new RateLimitGuard(
     { eval: evalMock } as unknown as Redis,
     reflector,
+    config,
   );
   return { promise: guard.canActivate(context), evalMock, headers };
 }
@@ -70,6 +74,30 @@ describe('RateLimitGuard', () => {
     });
     await expect(promise).rejects.toBeInstanceOf(HttpException);
     expect(headers['Retry-After']).toBe(12);
+  });
+
+  it('skips the per-IP limit for exempt addresses only', async () => {
+    const exempt = run(
+      allow,
+      { ip: '::ffff:192.168.0.75' },
+      undefined,
+      '192.168.0.75, 10.0.0.1',
+    );
+    await expect(exempt.promise).resolves.toBe(true);
+    expect(exempt.evalMock).not.toHaveBeenCalled();
+
+    const other = run(allow, { ip: '192.168.0.76' }, undefined, '192.168.0.75');
+    await other.promise;
+    expect(other.evalMock).toHaveBeenCalled();
+
+    const keyed = run(
+      allow,
+      { ip: '192.168.0.75', apiKey: { id: 7, tariff: 'free' } },
+      undefined,
+      '192.168.0.75',
+    );
+    await keyed.promise;
+    expect(keyed.evalMock).toHaveBeenCalled();
   });
 
   it('lets the request through when Redis is down', async () => {

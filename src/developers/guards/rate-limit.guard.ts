@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { Request, Response } from 'express';
 import Redis from 'ioredis';
@@ -80,7 +81,18 @@ export class RateLimitGuard implements CanActivate {
     @Inject(REDIS_CLIENT)
     private readonly redis: Redis,
     private readonly reflector: Reflector,
-  ) {}
+    config: ConfigService,
+  ) {
+    // Addresses without the per-IP limit, e.g. a load-test machine in the LAN
+    this.exemptIps = new Set(
+      (config.get<string>('RATE_LIMIT_EXEMPT_IPS') ?? '')
+        .split(',')
+        .map((ip) => ip.trim())
+        .filter(Boolean),
+    );
+  }
+
+  private readonly exemptIps: Set<string>;
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const http = context.switchToHttp();
@@ -95,6 +107,9 @@ export class RateLimitGuard implements CanActivate {
       config = TARIFF_LIMITS[apiKey.tariff] ?? TARIFF_LIMITS.free;
       redisKey = `rate_limit:key:${apiKey.id}`;
     } else {
+      // IPv4 clients show up as ::ffff:a.b.c.d on a dual-stack socket
+      const ip = (request.ip ?? '').replace(/^::ffff:/, '');
+      if (this.exemptIps.has(ip)) return true;
       const tier =
         this.reflector.getAllAndOverride(RateLimitTier, [
           context.getHandler(),
