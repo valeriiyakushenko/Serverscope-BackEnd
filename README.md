@@ -11,6 +11,8 @@
 
 The REST API of Serverscope. It serves games, servers and their online, rank and uptime charts to our website and, with an API key, to other developers.
 
+**Live: [serverscope.org/api](https://serverscope.org/api/games) · [Swagger](https://serverscope.org/api/v1/docs)**
+
 It is one of the three parts of **Serverscope**: [Worker](https://github.com/valeriiyakushenko/Serverscope-Worker) (data collector) · BackEnd · [FrontEnd](https://github.com/valeriiyakushenko/Serverscope-FrontEnd) (website).
 
 ![Swagger UI of the Serverscope API](docs/swagger.png)
@@ -33,7 +35,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 ## What it does
 
-**Two ways in.** The website uses open routes (`/games`, `/servers`) that are limited by IP. Other developers use `/v1` with an `X-API-Key` header and a limit per key. Both read the same data with the same queries. The full API is described in Swagger at `/api/docs`.
+**Two ways in.** The website uses open routes (`/games`, `/servers`) that are limited by IP. Other developers use `/v1` with an `X-API-Key` header and a limit per key. Both read the same data with the same queries. The full API is described in Swagger: at `/api/docs` on a local run, and at [serverscope.org/api/v1/docs](https://serverscope.org/api/v1/docs) on the live site, where the API is served under `/api`.
 
 | Route | What it returns |
 |---|---|
