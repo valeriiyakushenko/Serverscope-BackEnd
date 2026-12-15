@@ -9,7 +9,10 @@ import { ServerRanking } from './servers/server-ranking.entity';
 import { DevelopersModule } from './developers/developers.module';
 import { ApiKey } from './developers/api-key.entity';
 import { Developer } from './developers/developer.entity';
+import { WebhooksModule } from './webhooks/webhooks.module';
+import { Webhook } from './webhooks/webhook.entity';
 import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-CreateDeveloperTables';
+import { CreateWebhooks1797379200000 } from './migrations/1797379200000-CreateWebhooks';
 
 @Module({
   imports: [
@@ -26,17 +29,21 @@ import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-C
         username: config.get<string>('DB_USERNAME'),
         password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_NAME'),
-        entities: [Game, Server, ServerRanking, Developer, ApiKey],
+        entities: [Game, Server, ServerRanking, Developer, ApiKey, Webhook],
         synchronize: false,
         // the production image has no ts-node, so it applies pending migrations on start;
         // a local run (no NODE_ENV=production) never migrates the shared live database
-        migrations: [CreateDeveloperTables1794567555884],
+        migrations: [
+          CreateDeveloperTables1794567555884,
+          CreateWebhooks1797379200000,
+        ],
         migrationsRun: process.env.NODE_ENV === 'production',
       }),
     }),
     GamesModule,
     ServersModule,
     DevelopersModule,
+    WebhooksModule,
   ],
 })
 export class AppModule {}
