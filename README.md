@@ -31,7 +31,7 @@ flowchart LR
     class api current
 ```
 
-The Worker is the only part that calls Steam and writes collected data. The BackEnd only reads those tables. It writes to just two tables of its own: developer accounts and API keys. The website talks only to the BackEnd.
+The Worker is the only part that calls Steam and writes collected data. The BackEnd only reads those tables. It writes only to its own tables: developer accounts, API keys and webhooks. The website talks only to the BackEnd.
 
 ## What it does
 
@@ -49,6 +49,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `/v1/servers…` | the same six server routes, with an API key |
 | `POST /v1/auth/register`, `/login` | developer account, JWT for 7 days |
 | `POST`, `GET /v1/keys`, `DELETE /v1/keys/:id` | issue, list and revoke API keys |
+| `POST`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id` | subscribe a URL to events, with an API key |
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
 
@@ -56,12 +57,16 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 | Bucket | Size | Refill | Applies to |
 |---|---|---|---|
-| key, `free` | 10 | 10 per minute | `/v1/servers…` (every new key is `free`) |
-| key, `pro` / `enterprise` | 100 / 1000 | the same per minute | defined, not issued yet |
+| key, `free` | 120 | 2 per second | `/v1/servers…` and `/v1/webhooks` (every new key is `free`) |
+| key, `pro` / `enterprise` | 600 / 3000 | 10 / 50 per second | defined, not issued yet |
 | IP, `site` | 60 | 1 per second | website routes and `/v1/keys` |
 | IP, `auth` | 5 | 5 per minute | register and login, against password guessing |
 
+All keys of one developer share one bucket, so switching keys does not raise the limit. A developer can have up to 5 active keys; the sixth gets `409` until one is revoked.
+
 A server page on the site takes 5 requests, and search sends one per keystroke. A bucket of 60 is enough for a person, while 1 request per second stops scraping.
+
+**Webhooks.** A key can subscribe up to 5 HTTPS addresses to events of a game or a server: `server.offline`, `server.online` (top-100 servers of each game), `ranking.top_entered` and `anomaly.detected`. Every delivery is signed: `X-Serverscope-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` with the secret shown when the webhook is created. Deliveries wait in a Redis queue. Any answer except 2xx within 5 seconds is retried after 1, 5, 30 and 120 minutes. A delivery can arrive twice, so skip a repeated `X-Serverscope-Delivery`. Private and local addresses are refused when the webhook is created and again before every request.
 
 **Response cache in Redis.** GET answers of the game and server routes are cached whole, with the request URL as the key. New data arrives every 15 minutes, and a collection ends about 2 minutes into its slot (at most 147 s on 10 Dec 2026). So every cached answer expires at minute 5 of the next slot (:05, :20, :35, :50), and stale data lives at most about 3 minutes after a collection. Limits are checked before the cache, so a cached answer still needs a valid key. Errors are not cached. The `X-Cache: HIT | MISS` header shows which one you got. Our first rough check was made on 10 Dec 2026 from a laptop over a VPN to the server, with 187 ms per round trip. The median for a 7-day online chart went from 1078 ms to 378 ms with the cache, and the cached answer matched the uncached one byte for byte.
 
@@ -74,6 +79,7 @@ A server page on the site takes 5 requests, and search sends one per keystroke. 
 ### In progress
 
 - `/v1/games` and routes for online forecasts and anomaly flags. The Worker already computes the forecasts.
+- Webhook events: the API side is ready, and the Worker will write the events.
 - Moving the charts to the Worker's new tiered tables.
 
 ## Quick start
@@ -85,7 +91,7 @@ git clone https://github.com/valeriiyakushenko/Serverscope-BackEnd.git
 cd Serverscope-BackEnd
 npm ci
 cp .env.example .env          # database, Redis, JWT_SECRET
-npm run migration:run         # creates the developers and api_keys tables
+npm run migration:run         # creates the tables of this service
 npm run start:dev             # http://localhost:3000, Swagger at /api/docs
 ```
 
@@ -93,7 +99,7 @@ npm run start:dev             # http://localhost:3000, Swagger at /api/docs
 |---|---|
 | `npm run start:dev` | start with watch mode |
 | `npm run build`, `npm run start:prod` | build to `dist/` and run it |
-| `npm test` | unit tests of the rate limiter and the cache (Jest) |
+| `npm test` | unit tests of the rate limiter, the cache and the webhooks (Jest) |
 | `npm run lint` | ESLint with Prettier |
 | `npm run migration:run` | apply this service's migrations |
 
@@ -147,8 +153,9 @@ src/
   games/            /games
   servers/          /servers and /v1/servers: lists, maps, charts
   developers/       /v1/auth and /v1/keys, API key, JWT and rate-limit guards
+  webhooks/         /v1/webhooks, delivery queue, signature
   common/           Redis cache, error filter, id validation
-  migrations/       developers and api_keys tables
+  migrations/       developers, api_keys and webhooks tables
 ```
 
 ## Authors
