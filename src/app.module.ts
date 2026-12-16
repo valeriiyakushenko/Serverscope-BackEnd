@@ -13,6 +13,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
 import { Webhook } from './webhooks/webhook.entity';
 import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-CreateDeveloperTables';
 import { CreateWebhooks1797379200000 } from './migrations/1797379200000-CreateWebhooks';
+import { RequireKeyDeveloper1797420783000 } from './migrations/1797420783000-RequireKeyDeveloper';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { CreateWebhooks1797379200000 } from './migrations/1797379200000-CreateWe
         migrations: [
           CreateDeveloperTables1794567555884,
           CreateWebhooks1797379200000,
+          RequireKeyDeveloper1797420783000,
         ],
         migrationsRun: process.env.NODE_ENV === 'production',
       }),

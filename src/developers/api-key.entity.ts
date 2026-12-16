@@ -27,6 +27,7 @@ export class ApiKey {
 
   @ManyToOne(() => Developer, (developer) => developer.apiKeys, {
     onDelete: 'CASCADE',
+    nullable: false,
   })
   @JoinColumn({ name: 'developer_id' })
   developer: Developer;
