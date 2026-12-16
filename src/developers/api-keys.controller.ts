@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -36,6 +37,7 @@ export class ApiKeysController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Generate a new API key (shown only once)' })
   @ApiCreatedResponse({ description: 'API key successfully generated' })
+  @ApiConflictResponse({ description: 'Too many active API keys' })
   create(@Req() req: Request) {
     const developer = req['developer'] as JwtDeveloperPayload;
     return this.apiKeysService.createKey(developer.sub);

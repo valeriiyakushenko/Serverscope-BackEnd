@@ -1,8 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { createHash, randomBytes } from 'crypto';
 import { ApiKey } from './api-key.entity';
+
+const MAX_ACTIVE_KEYS = 5;
 
 @Injectable()
 export class ApiKeysService {
@@ -12,6 +18,18 @@ export class ApiKeysService {
   ) {}
 
   async createKey(developerId: number) {
+    // shortcut: parallel requests can slip past this count; add a lock if the
+    // number of keys ever matters (the rate limit is per developer, not per key)
+    const active = await this.apiKeyRepository.countBy({
+      developer: { id: developerId },
+      is_revoked: false,
+    });
+    if (active >= MAX_ACTIVE_KEYS) {
+      throw new ConflictException(
+        `A developer can have at most ${MAX_ACTIVE_KEYS} active API keys. Revoke one to create a new key.`,
+      );
+    }
+
     const rawSecret = randomBytes(24).toString('hex');
     const plainApiKey = `ss_live_${rawSecret}`;
     const keyHash = createHash('sha256').update(plainApiKey).digest('hex');
