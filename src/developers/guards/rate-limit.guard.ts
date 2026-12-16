@@ -106,11 +106,8 @@ export class RateLimitGuard implements CanActivate {
     let redisKey: string;
     if (apiKey) {
       config = TARIFF_LIMITS[apiKey.tariff] ?? TARIFF_LIMITS.free;
-      // Per developer, not per key: rotating keys must not multiply the limit.
-      // developer_id is nullable, and a key without an owner keeps its own bucket.
-      redisKey = apiKey.developer
-        ? `rate_limit:developer:${apiKey.developer.id}`
-        : `rate_limit:key:${apiKey.id}`;
+      // Per developer, not per key: rotating keys must not multiply the limit
+      redisKey = `rate_limit:developer:${apiKey.developer.id}`;
     } else {
       // IPv4 clients show up as ::ffff:a.b.c.d on a dual-stack socket
       const ip = (request.ip ?? '').replace(/^::ffff:/, '');

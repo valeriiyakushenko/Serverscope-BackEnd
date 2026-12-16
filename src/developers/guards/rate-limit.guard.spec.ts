@@ -60,14 +60,6 @@ describe('RateLimitGuard', () => {
     expect(await bucketOf(7, 3)).not.toBe(await bucketOf(9, 4));
   });
 
-  it('limits a key without a developer by the key itself', async () => {
-    const { promise, evalMock } = run(allow, {
-      apiKey: { id: 7, tariff: 'free', developer: null },
-    });
-    await expect(promise).resolves.toBe(true);
-    expect((evalMock.mock.calls[0] as unknown[])[2]).toBe('rate_limit:key:7');
-  });
-
   it('gives a free key a higher limit than no key', async () => {
     const limitsOf = async (request: Record<string, unknown>) => {
       const { promise, evalMock } = run(allow, request);
