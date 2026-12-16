@@ -56,10 +56,12 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 | Bucket | Size | Refill | Applies to |
 |---|---|---|---|
-| key, `free` | 10 | 10 per minute | `/v1/servers…` (every new key is `free`) |
-| key, `pro` / `enterprise` | 100 / 1000 | the same per minute | defined, not issued yet |
+| key, `free` | 120 | 2 per second | `/v1/servers…` (every new key is `free`) |
+| key, `pro` / `enterprise` | 600 / 3000 | 10 / 50 per second | defined, not issued yet |
 | IP, `site` | 60 | 1 per second | website routes and `/v1/keys` |
 | IP, `auth` | 5 | 5 per minute | register and login, against password guessing |
+
+All keys of one developer share one bucket, so switching keys does not raise the limit. A developer can have up to 5 active keys; the sixth gets `409` until one is revoked.
 
 A server page on the site takes 5 requests, and search sends one per keystroke. A bucket of 60 is enough for a person, while 1 request per second stops scraping.
 
