@@ -50,6 +50,65 @@ function toNumberOrNull(value: number | string | null): number | null {
 // servers with no players for this long are left out of lists; their page and history stay reachable by id
 const HIDE_AFTER = '5 days';
 
+const slotOf = (time: string): string =>
+  `date_bin('15 minutes', ${time}, '2000-01-01 00:00+00')`;
+
+// CTE "points": the 96 collection slots of server $1 before end, with its players (null = no point in the slot)
+// and whether its game was collected. Only then is a missing point 0 players; otherwise there is no data.
+// An hour with all 4 collections is known from game_hourly. Slots of a partial hour, or of one that is not rolled up
+// yet, are searched one by one: some server of the game has a point there.
+// shortcut: the search looks at the 300 best ranked online servers, so that an empty slot stays cheap; a slot that
+// none of them was in would count as not collected (checked on 48 hours of all games: at least 9 were in every slot)
+const last24hPoints = (end: string): string => `
+  me AS (
+    SELECT appid FROM servers WHERE id = $1
+  ),
+  slots AS (
+    -- integer bounds: the planner knows there are 96 rows
+    SELECT ${end} - n * INTERVAL '15 minutes' AS slot
+    FROM generate_series(1, 96) n
+  ),
+  own AS (
+    SELECT ${slotOf('recorded_at')} AS slot, AVG(players)::int AS players
+    FROM online_raw
+    WHERE server_id = $1
+      AND recorded_at >= ${end} - INTERVAL '24 hours'
+      AND recorded_at <  ${end}
+    GROUP BY 1
+  ),
+  full_hours AS (
+    SELECT hour
+    FROM game_hourly
+    WHERE appid = (SELECT appid FROM me)
+      AND hour >= DATE_TRUNC('hour', ${end}) - INTERVAL '24 hours'
+      AND samples = 4
+  ),
+  game_servers AS MATERIALIZED (
+    SELECT id
+    FROM servers
+    WHERE appid = (SELECT appid FROM me) AND is_online AND rank > 0
+    ORDER BY rank
+    LIMIT 300
+  ),
+  points AS (
+    SELECT
+      slots.slot,
+      own.players,
+      CASE
+        WHEN own.slot IS NOT NULL OR f.hour IS NOT NULL THEN true
+        ELSE EXISTS (
+          SELECT 1
+          FROM game_servers s
+          JOIN online_raw r ON r.server_id = s.id
+          WHERE r.recorded_at >= slots.slot
+            AND r.recorded_at <  slots.slot + INTERVAL '15 minutes'
+        )
+      END AS collected
+    FROM slots
+    LEFT JOIN own ON own.slot = slots.slot
+    LEFT JOIN full_hours f ON f.hour = DATE_TRUNC('hour', slots.slot)
+  )`;
+
 @Injectable()
 export class ServersService {
   constructor(
@@ -209,22 +268,12 @@ export class ServersService {
 
     if (period === '24h') {
       sql = `
-        WITH slots AS (
-          SELECT generate_series(
-            date_trunc('minute', NOW() - INTERVAL '24 hours') - (EXTRACT(MINUTE FROM NOW() - INTERVAL '24 hours')::int % 15) * INTERVAL '1 minute',
-            date_trunc('minute', NOW()) - (EXTRACT(MINUTE FROM NOW())::int % 15) * INTERVAL '1 minute' - INTERVAL '15 minutes',
-            INTERVAL '15 minutes'
-          ) AS slot
-        )
+        WITH ${last24hPoints(slotOf('NOW()'))}
         SELECT
-          TO_CHAR(slots.slot AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS time,
-          COALESCE(AVG(r.players)::int, 0) AS players
-        FROM slots
-        LEFT JOIN online_records r
-          ON date_trunc('minute', r.recorded_at) - (EXTRACT(MINUTE FROM r.recorded_at)::int % 15) * INTERVAL '1 minute' = slots.slot
-          AND r.server_id = $1
-        GROUP BY slots.slot
-        ORDER BY slots.slot ASC
+          TO_CHAR(slot AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS time,
+          CASE WHEN collected THEN COALESCE(players, 0) END AS players
+        FROM points
+        ORDER BY slot ASC
       `;
     } else {
       const intervalMap: Record<string, string> = {
@@ -243,19 +292,22 @@ export class ServersService {
         )
         SELECT
           TO_CHAR(slots.slot AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS time,
-          -- empty slots have no point and count as 0: divide by the 4 collections per hour, not AVG
-          COALESCE((SUM(r.players) / 4.0)::int, 0) AS players
+          -- a collection without the server counts as 0 players, so divide by the collections of its game that hour;
+          -- no game_hourly row = no collection (or the last hour is not rolled up yet): null
+          (COALESCE(h.players_sum, 0)::numeric / g.samples)::int AS players
         FROM slots
-        LEFT JOIN online_records r
-          ON date_trunc('hour', r.recorded_at) = slots.slot
-          AND r.server_id = $1
-        GROUP BY slots.slot
+        LEFT JOIN game_hourly g
+          ON g.hour = slots.slot
+          AND g.appid = (SELECT appid FROM servers WHERE id = $1)
+        LEFT JOIN online_hourly h
+          ON h.hour = slots.slot
+          AND h.server_id = $1
         ORDER BY slots.slot ASC
       `;
     }
 
     const rows = await this.serverRepository.query<
-      { time: string; players: number }[]
+      { time: string; players: number | null }[]
     >(sql, [id]);
 
     return { points: rows };
@@ -335,35 +387,21 @@ export class ServersService {
 
     if (query.period === '24h') {
       sql = `
-        WITH period AS (
-          SELECT
-            DATE_TRUNC('hour', NOW()) - INTERVAL '24 hours' AS date_from,
-            DATE_TRUNC('hour', NOW())                       AS date_to
-        ),
-        slots AS (
-          SELECT generate_series(
-            (SELECT date_from FROM period),
-            (SELECT date_to FROM period) - INTERVAL '1 hour',
-            INTERVAL '1 hour'
-          ) AS hour
-        ),
+        WITH ${last24hPoints("DATE_TRUNC('hour', NOW())")},
         hourly AS (
           SELECT
-            DATE_TRUNC('hour', recorded_at) AS hour,
-            LEAST(COUNT(*)::numeric / 4.0, 1.0) AS uptime_ratio
-          FROM online_records
-          WHERE server_id = $1
-            AND recorded_at >= (SELECT date_from FROM period)
-            AND recorded_at <  (SELECT date_to FROM period)
-          GROUP BY DATE_TRUNC('hour', recorded_at)
+            DATE_TRUNC('hour', slot) AS hour,
+            COUNT(players)::numeric
+              / NULLIF(COUNT(*) FILTER (WHERE collected), 0) AS uptime_ratio
+          FROM points
+          GROUP BY 1
         )
         SELECT
-          s.hour                             AS time,
-          COALESCE(h.uptime_ratio, 0)        AS "uptimeRatio",
-          1 - COALESCE(h.uptime_ratio, 0)    AS "downtimeRatio"
-        FROM slots s
-        LEFT JOIN hourly h ON h.hour = s.hour
-        ORDER BY s.hour ASC
+          hour              AS time,
+          uptime_ratio      AS "uptimeRatio",
+          1 - uptime_ratio  AS "downtimeRatio"
+        FROM hourly
+        ORDER BY hour ASC
       `;
     } else {
       const days = parseInt(query.period);

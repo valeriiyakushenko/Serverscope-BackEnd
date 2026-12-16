@@ -35,17 +35,51 @@ function run(
 const allow = () => Promise.resolve([1, 5, 0, 1]);
 
 describe('RateLimitGuard', () => {
-  it('uses the key bucket and tariff when an API key is present', async () => {
+  it('uses the developer bucket and tariff when an API key is present', async () => {
     const { promise, evalMock } = run(allow, {
       ip: '1.2.3.4',
-      apiKey: { id: 7, tariff: 'pro' },
+      apiKey: { id: 7, tariff: 'pro', developer: { id: 3 } },
     });
     await expect(promise).resolves.toBe(true);
     expect(evalMock.mock.calls[0].slice(2, 5)).toEqual([
-      'rate_limit:key:7',
-      100,
-      100 / 60,
+      'rate_limit:developer:3',
+      600,
+      10,
     ]);
+  });
+
+  it('shares one bucket between all keys of a developer', async () => {
+    const bucketOf = async (id: number, developerId: number) => {
+      const { promise, evalMock } = run(allow, {
+        apiKey: { id, tariff: 'free', developer: { id: developerId } },
+      });
+      await promise;
+      return (evalMock.mock.calls[0] as unknown[])[2];
+    };
+    expect(await bucketOf(7, 3)).toBe(await bucketOf(8, 3));
+    expect(await bucketOf(7, 3)).not.toBe(await bucketOf(9, 4));
+  });
+
+  it('limits a key without a developer by the key itself', async () => {
+    const { promise, evalMock } = run(allow, {
+      apiKey: { id: 7, tariff: 'free', developer: null },
+    });
+    await expect(promise).resolves.toBe(true);
+    expect((evalMock.mock.calls[0] as unknown[])[2]).toBe('rate_limit:key:7');
+  });
+
+  it('gives a free key a higher limit than no key', async () => {
+    const limitsOf = async (request: Record<string, unknown>) => {
+      const { promise, evalMock } = run(allow, request);
+      await promise;
+      return (evalMock.mock.calls[0] as unknown[]).slice(3, 5) as number[];
+    };
+    const [keyBurst, keyRefill] = await limitsOf({
+      apiKey: { id: 7, tariff: 'free', developer: { id: 3 } },
+    });
+    const [ipBurst, ipRefill] = await limitsOf({ ip: '1.2.3.4' });
+    expect(keyBurst).toBeGreaterThan(ipBurst);
+    expect(keyRefill).toBeGreaterThan(ipRefill);
   });
 
   it('uses the per-IP site bucket without a key', async () => {
@@ -92,7 +126,10 @@ describe('RateLimitGuard', () => {
 
     const keyed = run(
       allow,
-      { ip: '192.168.0.75', apiKey: { id: 7, tariff: 'free' } },
+      {
+        ip: '192.168.0.75',
+        apiKey: { id: 7, tariff: 'free', developer: { id: 3 } },
+      },
       undefined,
       '192.168.0.75',
     );

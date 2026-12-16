@@ -44,7 +44,13 @@ export class ServerDetailDto extends ServerItemDto {
 
 export class ServerChartPointDto {
   @ApiProperty() time: string;
-  @ApiProperty() players: number;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'null = no data: nothing was collected (3d/7d/30d: or the last hour is not processed yet). 0 = no players',
+  })
+  players: number | null;
 }
 
 export class ServerChartResponseDto {
@@ -74,7 +80,8 @@ export class ServerUptimeChartPointDto {
   @ApiProperty({
     type: Number,
     nullable: true,
-    description: 'null for a day without a ranking calculation (3d/7d/30d)',
+    description:
+      'null = no data: an hour without collection (24h), a day without a ranking calculation (3d/7d/30d)',
   })
   uptimeRatio: number | null;
   @ApiProperty({ type: Number, nullable: true })
