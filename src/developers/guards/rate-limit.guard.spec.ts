@@ -43,9 +43,23 @@ describe('RateLimitGuard', () => {
     await expect(promise).resolves.toBe(true);
     expect(evalMock.mock.calls[0].slice(2, 5)).toEqual([
       'rate_limit:key:7',
-      100,
-      100 / 60,
+      600,
+      10,
     ]);
+  });
+
+  it('gives a free key a higher limit than no key', async () => {
+    const limitsOf = async (request: Record<string, unknown>) => {
+      const { promise, evalMock } = run(allow, request);
+      await promise;
+      return (evalMock.mock.calls[0] as unknown[]).slice(3, 5) as number[];
+    };
+    const [keyBurst, keyRefill] = await limitsOf({
+      apiKey: { id: 7, tariff: 'free', developer: { id: 3 } },
+    });
+    const [ipBurst, ipRefill] = await limitsOf({ ip: '1.2.3.4' });
+    expect(keyBurst).toBeGreaterThan(ipBurst);
+    expect(keyRefill).toBeGreaterThan(ipRefill);
   });
 
   it('uses the per-IP site bucket without a key', async () => {

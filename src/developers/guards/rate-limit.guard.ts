@@ -19,10 +19,11 @@ interface TariffConfig {
   refillPerSec: number;
 }
 
+// Every tariff stays above IP_LIMITS.site, so a key is never worse than no key
 const TARIFF_LIMITS: Record<string, TariffConfig> = {
-  free: { capacity: 10, refillPerSec: 10 / 60 },
-  pro: { capacity: 100, refillPerSec: 100 / 60 },
-  enterprise: { capacity: 1000, refillPerSec: 1000 / 60 },
+  free: { capacity: 120, refillPerSec: 2 },
+  pro: { capacity: 600, refillPerSec: 10 },
+  enterprise: { capacity: 3000, refillPerSec: 50 },
 };
 
 // Requests without a key are limited per IP.
