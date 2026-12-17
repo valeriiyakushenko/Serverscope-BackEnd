@@ -1,14 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import {
-  IsEnum,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-} from 'class-validator';
+import { IsEnum, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsFilterText } from '../../common/is-filter-text';
 import { MAX_PAGE } from '../../common/parse-id.pipe';
 
 export enum SortByField {
@@ -71,7 +64,7 @@ export class QueryGamesDto {
     description: 'Search by game name (case-insensitive, partial match)',
   })
   @IsOptional()
-  @IsString()
+  @IsFilterText()
   search?: string;
 }
 
