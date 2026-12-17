@@ -6,10 +6,10 @@ import {
   IsInt,
   IsNotEmpty,
   IsOptional,
-  IsString,
   Max,
   Min,
 } from 'class-validator';
+import { IsFilterText } from '../../common/is-filter-text';
 import { INT4_MAX, MAX_PAGE } from '../../common/parse-id.pipe';
 
 export class QueryServersDto {
@@ -41,12 +41,12 @@ export class QueryServersDto {
     description: 'Search by server name (case-insensitive)',
   })
   @IsOptional()
-  @IsString()
+  @IsFilterText()
   search?: string;
 
   @ApiPropertyOptional({ description: 'Filter by IP address (exact match)' })
   @IsOptional()
-  @IsString()
+  @IsFilterText()
   ip?: string;
 
   @ApiPropertyOptional({ enum: ['name', 'rank', 'players'], default: 'rank' })
@@ -63,7 +63,7 @@ export class QueryServersDto {
 
   @ApiPropertyOptional({ description: 'Exact map filter' })
   @IsOptional()
-  @IsString()
+  @IsFilterText()
   map?: string;
 
   @ApiPropertyOptional({ description: 'Filter by VAC-secured servers' })

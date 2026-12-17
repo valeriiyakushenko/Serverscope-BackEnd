@@ -74,7 +74,7 @@ A server page on the site takes 5 requests, and search sends one per keystroke. 
 
 **Honest charts.** Charts include only finished intervals. A 15-minute slot without the server counts as 0 players, because the Worker stores only servers that have players. A day without a rating calculation is `null`, not 0, so a gap in the data does not look like a dead server.
 
-**Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. In search, `%`, `_` and `\` are matched literally.
+**Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. Text filters take up to 128 characters without null bytes. An unexpected failure is a 500 in the same shape: its cause goes to the log, not to the client. In search, `%`, `_` and `\` are matched literally.
 
 ### In progress
 
@@ -99,7 +99,7 @@ npm run start:dev             # http://localhost:3000, Swagger at /api/docs
 |---|---|
 | `npm run start:dev` | start with watch mode |
 | `npm run build`, `npm run start:prod` | build to `dist/` and run it |
-| `npm test` | unit tests of the rate limiter, the cache and the webhooks (Jest) |
+| `npm test` | tests of the rate limiter, the cache, the webhooks, and errors (Jest) |
 | `npm run lint` | ESLint with Prettier |
 | `npm run migration:run` | apply this service's migrations |
 
