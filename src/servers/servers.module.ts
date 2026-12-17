@@ -5,6 +5,7 @@ import { ServerRanking } from './server-ranking.entity';
 import { ServersService } from './servers.service';
 import { ServersController } from './servers.controller';
 import { DeveloperServersController } from './developer-servers.controller';
+import { SeriesService } from '../series/series.service';
 import { DevelopersModule } from '../developers/developers.module';
 
 @Module({
@@ -13,6 +14,6 @@ import { DevelopersModule } from '../developers/developers.module';
     DevelopersModule,
   ],
   controllers: [ServersController, DeveloperServersController],
-  providers: [ServersService],
+  providers: [ServersService, SeriesService],
 })
 export class ServersModule {}

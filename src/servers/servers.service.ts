@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { escapeLike } from '../common/escape-like';
+import { SeriesService } from '../series/series.service';
+import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { Server } from './servers.entity';
 import { ServerRanking } from './server-ranking.entity';
 import {
@@ -116,6 +118,7 @@ export class ServersService {
     private readonly serverRepository: Repository<Server>,
     @InjectRepository(ServerRanking)
     private readonly rankingRepository: Repository<ServerRanking>,
+    private readonly seriesService: SeriesService,
   ) {}
 
   async findAll(query: QueryServersDto): Promise<ServersListResponseDto> {
@@ -450,5 +453,21 @@ export class ServersService {
         downtimeRatio: toNumberOrNull(r.downtimeRatio),
       })),
     };
+  }
+
+  async findForecast(id: number): Promise<ForecastResponseDto> {
+    const exists = await this.serverRepository.existsBy({ id });
+    if (!exists) {
+      throw new NotFoundException(`Server with id ${id} not found`);
+    }
+    return this.seriesService.findForecast('server', id);
+  }
+
+  async findFlags(id: number): Promise<FlagsResponseDto> {
+    const exists = await this.serverRepository.existsBy({ id });
+    if (!exists) {
+      throw new NotFoundException(`Server with id ${id} not found`);
+    }
+    return this.seriesService.findFlags('server', id);
   }
 }

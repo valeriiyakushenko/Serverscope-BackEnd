@@ -16,6 +16,7 @@ import {
 import { ParseIdPipe } from '../common/parse-id.pipe';
 import { RedisCacheInterceptor } from '../common/redis-cache.interceptor';
 import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
+import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { GamesService } from './games.service';
 import { QueryGamesDto } from './dto/query-games.dto';
 import { GameDto, GamesListResponseDto } from './dto/game-response.dto';
@@ -41,5 +42,27 @@ export class GamesController {
   @ApiNotFoundResponse({ description: 'Game not found' })
   findOne(@Param('appid', ParseIdPipe) appid: number): Promise<GameDto> {
     return this.gamesService.findByAppid(appid);
+  }
+
+  @Get(':appid/forecast')
+  @ApiOperation({ summary: 'Get the 7-day online forecast of a game' })
+  @ApiOkResponse({ type: ForecastResponseDto })
+  @ApiNotFoundResponse({ description: 'Game not found' })
+  findForecast(
+    @Param('appid', ParseIdPipe) appid: number,
+  ): Promise<ForecastResponseDto> {
+    return this.gamesService.findForecast(appid);
+  }
+
+  @Get(':appid/flags')
+  @ApiOperation({
+    summary: 'Get anomaly flags of a game for the last 7 checked days',
+  })
+  @ApiOkResponse({ type: FlagsResponseDto })
+  @ApiNotFoundResponse({ description: 'Game not found' })
+  findFlags(
+    @Param('appid', ParseIdPipe) appid: number,
+  ): Promise<FlagsResponseDto> {
+    return this.gamesService.findFlags(appid);
   }
 }

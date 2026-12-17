@@ -45,3 +45,68 @@ export class GamesListResponseDto {
   @ApiProperty({ description: 'Items per page' })
   limit: number;
 }
+
+export class GameChartPointDto {
+  @ApiProperty({ description: 'Start of the hour, UTC' }) time: string;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Average players of the hour; null = nothing was collected or the last hour is not processed yet',
+  })
+  players: number | null;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Average number of servers with players',
+  })
+  servers: number | null;
+}
+
+export class GameChartResponseDto {
+  @ApiProperty({ type: [GameChartPointDto] }) points: GameChartPointDto[];
+}
+
+class PlaceOnlineDto {
+  @ApiProperty({ description: 'Average players over the period' })
+  players: number;
+  @ApiProperty({ description: 'Average number of servers with players' })
+  servers: number;
+  @ApiProperty({ description: 'Most players at one moment' })
+  peakPlayers: number;
+}
+
+export class GameMapDto extends PlaceOnlineDto {
+  @ApiProperty({ description: 'Map name; empty if the game does not send it' })
+  map: string;
+}
+
+export class GameRegionDto extends PlaceOnlineDto {
+  @ApiProperty({
+    description:
+      'Steam region code: 0 US East, 1 US West, 2 South America, 3 Europe, 4 Asia, 5 Australia, ' +
+      '6 Middle East, 7 Africa, 255 world, -1 not set',
+  })
+  region: number;
+}
+
+export class GameMapsResponseDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'First hour with data: later than the period asks for while the history is short (it starts on 2026-12-16). null = no data',
+  })
+  from: string | null;
+  @ApiProperty({ type: [GameMapDto] }) data: GameMapDto[];
+}
+
+export class GameRegionsResponseDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'First hour with data, as for maps. null = no data',
+  })
+  from: string | null;
+  @ApiProperty({ type: [GameRegionDto] }) data: GameRegionDto[];
+}

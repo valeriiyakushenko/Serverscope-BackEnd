@@ -1,6 +1,14 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import { MAX_PAGE } from '../../common/parse-id.pipe';
 
 export enum SortByField {
@@ -65,4 +73,39 @@ export class QueryGamesDto {
   @IsOptional()
   @IsString()
   search?: string;
+}
+
+export class GameChartQueryDto {
+  @ApiProperty({
+    enum: ['24h', '7d', '30d', '90d'],
+    description: 'Chart period',
+  })
+  @IsIn(['24h', '7d', '30d', '90d'])
+  period: '24h' | '7d' | '30d' | '90d';
+}
+
+export class GameRegionsQueryDto {
+  @ApiPropertyOptional({
+    enum: ['24h', '7d', '30d'],
+    default: '7d',
+    description: 'Period to average over',
+  })
+  @IsOptional()
+  @IsIn(['24h', '7d', '30d'])
+  period?: '24h' | '7d' | '30d' = '7d';
+}
+
+export class GameMapsQueryDto extends GameRegionsQueryDto {
+  @ApiPropertyOptional({
+    description: 'How many maps, the most played first',
+    default: 20,
+    minimum: 1,
+    maximum: 100,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 20;
 }

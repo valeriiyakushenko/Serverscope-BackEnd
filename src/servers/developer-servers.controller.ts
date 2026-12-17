@@ -19,6 +19,7 @@ import { ApiKeyGuard } from '../developers/guards/api-key.guard';
 import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
 import { ParseIdPipe } from '../common/parse-id.pipe';
 import { RedisCacheInterceptor } from '../common/redis-cache.interceptor';
+import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { ServersService } from './servers.service';
 import {
   QueryServersDto,
@@ -101,5 +102,28 @@ export class DeveloperServersController {
     @Query() query: ServerHistoryQueryDto,
   ): Promise<ServerUptimeChartResponseDto> {
     return this.serversService.findUptimeChart(id, query);
+  }
+
+  @Get(':id/forecast')
+  @ApiOperation({
+    summary:
+      'Get the 24-hour online forecast of a server (top 100 of each game)',
+  })
+  @ApiOkResponse({ type: ForecastResponseDto })
+  @ApiNotFoundResponse({ description: 'Server not found' })
+  findForecast(
+    @Param('id', ParseIdPipe) id: number,
+  ): Promise<ForecastResponseDto> {
+    return this.serversService.findForecast(id);
+  }
+
+  @Get(':id/flags')
+  @ApiOperation({
+    summary: 'Get anomaly flags of a server for the last 7 checked days',
+  })
+  @ApiOkResponse({ type: FlagsResponseDto })
+  @ApiNotFoundResponse({ description: 'Server not found' })
+  findFlags(@Param('id', ParseIdPipe) id: number): Promise<FlagsResponseDto> {
+    return this.serversService.findFlags(id);
   }
 }
