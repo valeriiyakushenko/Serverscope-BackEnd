@@ -4,27 +4,31 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { configureApp } from './configure-app';
 import { ApiKey } from './developers/api-key.entity';
 import { REDIS_CLIENT } from './developers/guards/rate-limit.guard';
 import { GamesController } from './games/games.controller';
 import { GamesService } from './games/games.service';
+import { HealthController } from './health/health.controller';
 import { ServersController } from './servers/servers.controller';
 import { ServersService } from './servers/servers.service';
 
 describe('HTTP setup', () => {
   const findAll = jest.fn();
-  const redis = { eval: jest.fn(), get: jest.fn() };
+  const query = jest.fn();
+  const redis = { ping: jest.fn(), eval: jest.fn(), get: jest.fn() };
   const findKey = jest.fn();
   let app: NestExpressApplication;
   let logError: jest.SpyInstance;
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [GamesController, ServersController],
+      controllers: [GamesController, ServersController, HealthController],
       providers: [
         { provide: GamesService, useValue: { findAll } },
         { provide: ServersService, useValue: { findAll } },
+        { provide: DataSource, useValue: { query } },
         { provide: REDIS_CLIENT, useValue: redis },
         {
           provide: getRepositoryToken(ApiKey),
@@ -44,6 +48,8 @@ describe('HTTP setup', () => {
     jest.resetAllMocks();
     logError = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     findAll.mockResolvedValue({ data: [] });
+    query.mockResolvedValue([]);
+    redis.ping.mockResolvedValue('PONG');
     redis.eval.mockResolvedValue([1, 10, 0, 1]);
     findKey.mockResolvedValue({ tariff: 'free', developer: { id: 1 } });
   });
@@ -95,6 +101,37 @@ describe('HTTP setup', () => {
         .send({ text: 'a'.repeat(200_000) });
       expect(res.status).toBe(413);
       expect(res.body).toMatchObject({ type: 'about:blank', status: 413 });
+    });
+  });
+
+  describe('GET /health', () => {
+    it('is ok without a key', async () => {
+      const res = await get('/health');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ status: 'ok', database: 'up', redis: 'up' });
+    });
+
+    it('is degraded, not failed, without Redis', async () => {
+      redis.ping.mockRejectedValue(new Error('down'));
+      redis.eval.mockRejectedValue(new Error('down'));
+      const res = await get('/health');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        status: 'degraded',
+        database: 'up',
+        redis: 'down',
+      });
+    });
+
+    it('is 503 when the database is silent', async () => {
+      query.mockReturnValue(new Promise(() => {}));
+      const res = await get('/health');
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({
+        status: 'error',
+        database: 'down',
+        redis: 'up',
+      });
     });
   });
 });

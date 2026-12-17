@@ -11,6 +11,7 @@ import { ApiKey } from './developers/api-key.entity';
 import { Developer } from './developers/developer.entity';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { Webhook } from './webhooks/webhook.entity';
+import { HealthController } from './health/health.controller';
 import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-CreateDeveloperTables';
 import { CreateWebhooks1797379200000 } from './migrations/1797379200000-CreateWebhooks';
 import { RequireKeyDeveloper1797420783000 } from './migrations/1797420783000-RequireKeyDeveloper';
@@ -47,5 +48,6 @@ import { RequireKeyDeveloper1797420783000 } from './migrations/1797420783000-Req
     DevelopersModule,
     WebhooksModule,
   ],
+  controllers: [HealthController],
 })
 export class AppModule {}

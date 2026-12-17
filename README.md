@@ -50,6 +50,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `POST /v1/auth/register`, `/login` | developer account, JWT for 7 days |
 | `POST`, `GET /v1/keys`, `DELETE /v1/keys/:id` | issue, list and revoke API keys |
 | `POST`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id` | subscribe a URL to events, with an API key |
+| `GET /health` | state of the database and Redis, no key needed |
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
 
@@ -59,7 +60,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 |---|---|---|---|
 | key, `free` | 120 | 2 per second | `/v1/servers…` and `/v1/webhooks` (every new key is `free`) |
 | key, `pro` / `enterprise` | 600 / 3000 | 10 / 50 per second | defined, not issued yet |
-| IP, `site` | 60 | 1 per second | website routes and `/v1/keys` |
+| IP, `site` | 60 | 1 per second | website routes, `/health` and `/v1/keys` |
 | IP, `auth` | 5 | 5 per minute | register and login, against password guessing |
 
 All keys of one developer share one bucket, so switching keys does not raise the limit. A developer can have up to 5 active keys; the sixth gets `409` until one is revoked.
@@ -71,6 +72,8 @@ A server page on the site takes 5 requests, and search sends one per keystroke. 
 **Response cache in Redis.** GET answers of the game and server routes are cached whole, with the request URL as the key. New data arrives every 15 minutes, and a collection ends about 2 minutes into its slot (at most 147 s on 10 Dec 2026). So every cached answer expires at minute 5 of the next slot (:05, :20, :35, :50), and stale data lives at most about 3 minutes after a collection. Limits are checked before the cache, so a cached answer still needs a valid key. Errors are not cached. The `X-Cache: HIT | MISS` header shows which one you got. Our first rough check was made on 10 Dec 2026 from a laptop over a VPN to the server, with 187 ms per round trip. The median for a 7-day online chart went from 1078 ms to 378 ms with the cache, and the cached answer matched the uncached one byte for byte.
 
 **Works without Redis.** If Redis is down, every request is served from the database, without limits and without cache. `CACHE_ENABLED=false` turns the cache off on purpose, for load tests with and without it.
+
+**Health check.** `GET /health` returns `{ status, database, redis }`. `ok` means both are up. `degraded` means Redis is down and the API works without cache and limits. If the database does not answer within 2 seconds, the status is `error` and the code is `503`.
 
 **Honest charts.** Charts include only finished intervals. A 15-minute slot without the server counts as 0 players, because the Worker stores only servers that have players. A day without a rating calculation is `null`, not 0, so a gap in the data does not look like a dead server.
 
@@ -99,7 +102,7 @@ npm run start:dev             # http://localhost:3000, Swagger at /api/docs
 |---|---|
 | `npm run start:dev` | start with watch mode |
 | `npm run build`, `npm run start:prod` | build to `dist/` and run it |
-| `npm test` | tests of the rate limiter, the cache, the webhooks, and errors (Jest) |
+| `npm test` | tests of the rate limiter, the cache, the webhooks, errors and the health check (Jest) |
 | `npm run lint` | ESLint with Prettier |
 | `npm run migration:run` | apply this service's migrations |
 
