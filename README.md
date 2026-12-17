@@ -46,7 +46,11 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `GET /servers/:id/chart` | online for 24 h (15-minute steps) or 3, 7, 30 days (hourly) |
 | `GET /servers/:id/rank-chart` | daily rank, score and uptime for 3, 7, 30 days |
 | `GET /servers/:id/uptime-chart` | share of time with players, by hour or by day |
-| `/v1/servers…` | the same six server routes, with an API key |
+| `GET /servers/:id/forecast`, `/games/:appid/forecast` | expected online by hour: 24 hours for the top 100 servers of a game, 7 days for a game |
+| `GET /servers/:id/flags`, `/games/:appid/flags` | anomaly flags of the last 7 checked days with their reasons |
+| `/v1/servers…`, `/v1/games…` | the same server and game routes, with an API key |
+| `GET /v1/games/:appid/chart` | online history of a game by hour, up to 90 days |
+| `GET /v1/games/:appid/maps`, `/regions` | average and peak online by map and by region |
 | `POST /v1/auth/register`, `/login` | developer account, JWT for 7 days |
 | `POST`, `GET /v1/keys`, `DELETE /v1/keys/:id` | issue, list and revoke API keys |
 | `POST`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id` | subscribe a URL to events, with an API key |
@@ -57,7 +61,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 | Bucket | Size | Refill | Applies to |
 |---|---|---|---|
-| key, `free` | 120 | 2 per second | `/v1/servers…` and `/v1/webhooks` (every new key is `free`) |
+| key, `free` | 120 | 2 per second | `/v1/servers…`, `/v1/games…` and `/v1/webhooks` (every new key is `free`) |
 | key, `pro` / `enterprise` | 600 / 3000 | 10 / 50 per second | defined, not issued yet |
 | IP, `site` | 60 | 1 per second | website routes and `/v1/keys` |
 | IP, `auth` | 5 | 5 per minute | register and login, against password guessing |
@@ -78,7 +82,6 @@ A server page on the site takes 5 requests, and search sends one per keystroke. 
 
 ### In progress
 
-- `/v1/games` and routes for online forecasts and anomaly flags. The Worker already computes the forecasts.
 - Webhook events: the API side is ready, and the Worker will write the events.
 - Moving the charts to the Worker's new tiered tables.
 
@@ -150,7 +153,8 @@ We work in `dev`. A push to `main` is a deploy: [GitHub Actions](.github/workflo
 src/
   main.ts           bootstrap: URI versioning, validation, error filter, Swagger
   app.module.ts     config, TypeORM, modules
-  games/            /games
+  games/            /games and /v1/games: list, history, maps, regions
+  series/           forecasts and anomaly flags of games and servers
   servers/          /servers and /v1/servers: lists, maps, charts
   developers/       /v1/auth and /v1/keys, API key, JWT and rate-limit guards
   webhooks/         /v1/webhooks, delivery queue, signature
