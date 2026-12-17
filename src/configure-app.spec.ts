@@ -11,6 +11,7 @@ import { REDIS_CLIENT } from './developers/guards/rate-limit.guard';
 import { GamesController } from './games/games.controller';
 import { GamesService } from './games/games.service';
 import { HealthController } from './health/health.controller';
+import { DeveloperServersController } from './servers/developer-servers.controller';
 import { ServersController } from './servers/servers.controller';
 import { ServersService } from './servers/servers.service';
 
@@ -24,7 +25,12 @@ describe('HTTP setup', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [GamesController, ServersController, HealthController],
+      controllers: [
+        GamesController,
+        ServersController,
+        DeveloperServersController,
+        HealthController,
+      ],
       providers: [
         { provide: GamesService, useValue: { findAll } },
         { provide: ServersService, useValue: { findAll } },
@@ -55,6 +61,44 @@ describe('HTTP setup', () => {
   });
 
   const get = (path: string) => request(app.getHttpServer()).get(path);
+
+  describe('CORS', () => {
+    it('answers the preflight of /v1 without a key', async () => {
+      const res = await request(app.getHttpServer())
+        .options('/v1/servers?appid=730')
+        .set('Origin', 'https://example.com')
+        .set('Access-Control-Request-Method', 'GET')
+        .set('Access-Control-Request-Headers', 'x-api-key');
+      expect(res.status).toBe(204);
+      expect(res.headers['access-control-allow-origin']).toBe('*');
+      expect(res.headers['access-control-allow-headers']).toBe('x-api-key');
+      expect(res.headers['access-control-allow-credentials']).toBeUndefined();
+    });
+
+    it('lets another site read /v1 answers, errors and limit headers', async () => {
+      const ok = await get('/v1/servers?appid=730')
+        .set('Origin', 'https://example.com')
+        .set('X-API-Key', 'key');
+      expect(ok.status).toBe(200);
+      expect(ok.headers['access-control-allow-origin']).toBe('*');
+      expect(ok.headers['access-control-expose-headers']).toContain(
+        'Retry-After',
+      );
+
+      const noKey = await get('/v1/servers?appid=730');
+      expect(noKey.status).toBe(401);
+      expect(noKey.headers['access-control-allow-origin']).toBe('*');
+    });
+
+    it('keeps the routes of our own site closed', async () => {
+      const res = await get('/servers?appid=730').set(
+        'Origin',
+        'https://example.com',
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    });
+  });
 
   describe('filters', () => {
     it.each([

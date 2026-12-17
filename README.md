@@ -75,6 +75,8 @@ A server page on the site takes 5 requests, and search sends one per keystroke. 
 
 **Health check.** `GET /health` returns `{ status, database, redis }`. `ok` means both are up. `degraded` means Redis is down and the API works without cache and limits. If the database does not answer within 2 seconds, the status is `error` and the code is `503`.
 
+**Calls from a browser.** Any website can call `/v1` from its own pages: CORS is open there, because access is by key or token and never by cookies. A key used in a public page is visible to its visitors. The open website routes have no CORS.
+
 **Honest charts.** Charts include only finished intervals. A 15-minute slot without the server counts as 0 players, because the Worker stores only servers that have players. A day without a rating calculation is `null`, not 0, so a gap in the data does not look like a dead server.
 
 **Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. Text filters take up to 128 characters without null bytes. An unexpected failure is a 500 in the same shape: its cause goes to the log, not to the client. In search, `%`, `_` and `\` are matched literally.
@@ -102,7 +104,7 @@ npm run start:dev             # http://localhost:3000, Swagger at /api/docs
 |---|---|
 | `npm run start:dev` | start with watch mode |
 | `npm run build`, `npm run start:prod` | build to `dist/` and run it |
-| `npm test` | tests of the rate limiter, the cache, the webhooks, errors and the health check (Jest) |
+| `npm test` | tests of the rate limiter, the cache, the webhooks, CORS, errors and the health check (Jest) |
 | `npm run lint` | ESLint with Prettier |
 | `npm run migration:run` | apply this service's migrations |
 
