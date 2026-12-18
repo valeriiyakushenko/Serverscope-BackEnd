@@ -18,8 +18,17 @@ import { RedisCacheInterceptor } from '../common/redis-cache.interceptor';
 import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
 import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { GamesService } from './games.service';
-import { QueryGamesDto } from './dto/query-games.dto';
-import { GameDto, GamesListResponseDto } from './dto/game-response.dto';
+import {
+  GameMapsQueryDto,
+  GameRegionsQueryDto,
+  QueryGamesDto,
+} from './dto/query-games.dto';
+import {
+  GameDto,
+  GameMapsResponseDto,
+  GameRegionsResponseDto,
+  GamesListResponseDto,
+} from './dto/game-response.dto';
 
 @ApiTags('Games')
 @UseGuards(RateLimitGuard)
@@ -42,6 +51,28 @@ export class GamesController {
   @ApiNotFoundResponse({ description: 'Game not found' })
   findOne(@Param('appid', ParseIdPipe) appid: number): Promise<GameDto> {
     return this.gamesService.findByAppid(appid);
+  }
+
+  @Get(':appid/maps')
+  @ApiOperation({ summary: 'Get the most played maps of a game' })
+  @ApiOkResponse({ type: GameMapsResponseDto })
+  @ApiNotFoundResponse({ description: 'Game not found' })
+  findMaps(
+    @Param('appid', ParseIdPipe) appid: number,
+    @Query() query: GameMapsQueryDto,
+  ): Promise<GameMapsResponseDto> {
+    return this.gamesService.findMaps(appid, query);
+  }
+
+  @Get(':appid/regions')
+  @ApiOperation({ summary: 'Get online of a game by region' })
+  @ApiOkResponse({ type: GameRegionsResponseDto })
+  @ApiNotFoundResponse({ description: 'Game not found' })
+  findRegions(
+    @Param('appid', ParseIdPipe) appid: number,
+    @Query() query: GameRegionsQueryDto,
+  ): Promise<GameRegionsResponseDto> {
+    return this.gamesService.findRegions(appid, query);
   }
 
   @Get(':appid/forecast')

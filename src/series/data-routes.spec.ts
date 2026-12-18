@@ -32,6 +32,7 @@ describe('data routes', () => {
     findForecast: jest.fn().mockResolvedValue({ madeAt: null, points: [] }),
     findFlags: jest.fn().mockResolvedValue({ from: null, to: null, flags: [] }),
   };
+  const cache = new Map<string, string>();
   const get = (url: string, key?: string) => {
     const req = request(app.getHttpServer()).get(url);
     return key ? req.set('X-API-Key', key) : req;
@@ -48,9 +49,16 @@ describe('data routes', () => {
       providers: [
         { provide: GamesService, useValue: games },
         { provide: ServersService, useValue: servers },
-        // no Redis: neither the limit nor the cache applies
-        { provide: REDIS_CLIENT, useValue: {} },
-        { provide: ConfigService, useValue: { get: () => 'false' } },
+        // only what the cache needs: without eval the limit does not apply
+        {
+          provide: REDIS_CLIENT,
+          useValue: {
+            get: (key: string) => Promise.resolve(cache.get(key) ?? null),
+            set: (key: string, body: string) =>
+              Promise.resolve(cache.set(key, body)),
+          },
+        },
+        { provide: ConfigService, useValue: { get: () => undefined } },
         {
           provide: getRepositoryToken(ApiKey),
           useValue: {
@@ -72,23 +80,36 @@ describe('data routes', () => {
 
   afterAll(() => app.close());
 
-  it.each(['/servers/5/forecast', '/servers/5/flags', '/games/440/forecast'])(
-    '%s is open to the site, and needs a key under /v1',
+  it.each([
+    '/servers/5/forecast',
+    '/servers/5/flags',
+    '/games/440/forecast',
+    '/games/440/maps',
+    '/games/440/regions',
+  ])('%s is open to the site, and needs a key under /v1', async (url) => {
+    await get(url).expect(200);
+    await get(`/v1${url}`).expect(401);
+    await get(`/v1${url}`, 'key').expect(200);
+  });
+
+  it.each(['/v1/games', '/v1/games/440/chart?period=7d'])(
+    '%s needs a key',
     async (url) => {
-      await get(url).expect(200);
-      await get(`/v1${url}`).expect(401);
-      await get(`/v1${url}`, 'key').expect(200);
+      await get(url).expect(401);
+      await get(url, 'key').expect(200);
     },
   );
 
   it.each([
-    '/v1/games',
-    '/v1/games/440/chart?period=7d',
-    '/v1/games/440/maps',
-    '/v1/games/440/regions',
-  ])('%s needs a key', async (url) => {
-    await get(url).expect(401);
-    await get(url, 'key').expect(200);
+    ['maps', games.findMaps],
+    ['regions', games.findRegions],
+  ])('caches /games/:appid/%s for each period', async (place, find) => {
+    find.mockClear();
+    const url = `/games/730/${place}?period=`;
+    await get(`${url}24h`).expect('X-Cache', 'MISS').expect(200);
+    await get(`${url}24h`).expect('X-Cache', 'HIT').expect(200);
+    await get(`${url}7d`).expect('X-Cache', 'MISS').expect(200);
+    expect(find).toHaveBeenCalledTimes(2);
   });
 
   it('checks ids and periods, and passes the defaults on', async () => {
@@ -96,6 +117,8 @@ describe('data routes', () => {
     await get('/games/abc/flags').expect(400);
     await get('/v1/games/440/chart', 'key').expect(400);
     await get('/v1/games/440/maps?period=90d', 'key').expect(400);
+    await get('/games/440/maps?period=90d').expect(400);
+    await get('/games/0/regions').expect(400);
     await get('/v1/games/440/maps?limit=101', 'key').expect(400);
     await get('/v1/games/440/maps?limit=5', 'key').expect(200);
     expect(games.findMaps).toHaveBeenLastCalledWith(440, {
