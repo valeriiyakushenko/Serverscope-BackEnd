@@ -18,6 +18,13 @@ export class ServerItemDto {
   @ApiProperty() isDedicated: boolean;
   @ApiProperty() os: string;
   @ApiProperty() region: number;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'ISO 3166-1 alpha-2 country of the IP address (IP Geolocation by DB-IP, https://db-ip.com). null = unknown',
+  })
+  country: string | null;
   @ApiProperty() maxPlayers: number;
   @ApiProperty() players: number;
   @ApiProperty() rank: number;

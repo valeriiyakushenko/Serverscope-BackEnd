@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { escapeLike } from '../common/escape-like';
+import { countryOf } from '../geo/country';
 import { SeriesService } from '../series/series.service';
 import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { Server } from './servers.entity';
@@ -181,6 +182,7 @@ export class ServersService {
 
     const enriched = data.map((s) => ({
       ...s,
+      country: countryOf(s.ip),
       popularity: rankingStats.get(s.id)?.popularity ?? 0,
       stability: rankingStats.get(s.id)?.stability ?? 0,
     }));
@@ -251,6 +253,7 @@ export class ServersService {
 
     return {
       ...(server as unknown as ServerDetailDto),
+      country: countryOf(server.ip),
       popularity: stats?.popularity ?? 0,
       stability: stats?.stability ?? 0,
     };

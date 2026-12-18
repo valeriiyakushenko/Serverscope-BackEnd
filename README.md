@@ -83,6 +83,8 @@ A server page on the site takes 5 requests, and search sends one per keystroke. 
 
 **Honest charts.** Charts include only finished intervals. A 15-minute slot without the server counts as 0 players, because the Worker stores only servers that have players. A day without a rating calculation is `null`, not 0, so a gap in the data does not look like a dead server.
 
+**Server countries.** `country` is found by the server's IP address in a file that is loaded into memory on start, so there is no outside request. It is `null` for Steam relay addresses (`169.254.x.x`), which hide the real one. `region` is different: it is the code the server itself reports to Steam.
+
 **Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. Text filters take up to 128 characters without null bytes. An unexpected failure is a 500 in the same shape: its cause goes to the log, not to the client. In search, `%`, `_` and `\` are matched literally.
 
 ### In progress
@@ -146,7 +148,7 @@ We work in `dev`. A push to `main` is a deploy: [GitHub Actions](.github/workflo
 <summary><b>Response shapes</b></summary>
 
 - Game: `id, appid, name, image_link, players, servers, hourly_online[24], updated_at`
-- Server: `id, ip, queryPort, gamePort, name, appid, map, isSecure, isDedicated, os, region, maxPlayers, players, rank, hourlyOnline[24], isOnline, version, lastSeenAt, updatedAt, popularity, stability`
+- Server: `id, ip, queryPort, gamePort, name, appid, map, isSecure, isDedicated, os, region, country, maxPlayers, players, rank, hourlyOnline[24], isOnline, version, lastSeenAt, updatedAt, popularity, stability`
 - Lists: `{ data, total, page, limit }` (servers also return `totalPages`). Up to 100 items per page.
 - Charts: `{ points: [...] }` with `time` and the values of each point.
 
@@ -162,6 +164,7 @@ src/
   series/           forecasts and anomaly flags of games and servers
   servers/          /servers and /v1/servers: lists, maps, charts
   developers/       /v1/auth and /v1/keys, API key, JWT and rate-limit guards
+  geo/              country of an IP address
   webhooks/         /v1/webhooks, delivery queue, signature
   common/           Redis cache, error filter, id validation
   migrations/       developers, api_keys and webhooks tables
@@ -176,3 +179,9 @@ src/
 ## License
 
 [MIT](LICENSE)
+
+`src/geo/dbip-country-ipv4.csv.gz` holds the IPv4 rows of IP to Country Lite (December 2026): [IP Geolocation by DB-IP](https://db-ip.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). DB-IP publishes a new file every month. To update it:
+
+```bash
+curl -f https://download.db-ip.com/free/dbip-country-lite-YYYY-MM.csv.gz | gunzip | grep -v : | gzip -9n > src/geo/dbip-country-ipv4.csv.gz
+```
