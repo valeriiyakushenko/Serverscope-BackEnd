@@ -135,6 +135,28 @@ export class FastGrowingResponseDto {
   data: FastGrowingServerDto[];
 }
 
+export class FastGrowingGameDto {
+  @ApiProperty({ description: 'Steam App ID' }) appid: number;
+  @ApiProperty({ description: 'Game name' }) name: string;
+  @ApiProperty({ type: [FastGrowingServerDto] }) data: FastGrowingServerDto[];
+}
+
+export class FastGrowingGamesResponseDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'UTC day of the calculation (once a day, the same for all games). null before the first one',
+  })
+  calculatedAt: string | null;
+  @ApiProperty({
+    type: [FastGrowingGameDto],
+    description:
+      'Only games with fast growing servers that day, the most played first',
+  })
+  games: FastGrowingGameDto[];
+}
+
 export class GameRegionsResponseDto {
   @ApiProperty({
     type: String,

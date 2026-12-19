@@ -24,6 +24,7 @@ import {
   QueryGamesDto,
 } from './dto/query-games.dto';
 import {
+  FastGrowingGamesResponseDto,
   FastGrowingResponseDto,
   GameDto,
   GameMapsResponseDto,
@@ -43,6 +44,16 @@ export class GamesController {
   @ApiOkResponse({ type: GamesListResponseDto })
   findAll(@Query() query: QueryGamesDto): Promise<GamesListResponseDto> {
     return this.gamesService.findAll(query);
+  }
+
+  // before :appid, which would take "fast-growing" for an id
+  @Get('fast-growing')
+  @ApiOperation({
+    summary: 'Get servers of all games whose online has grown fast lately',
+  })
+  @ApiOkResponse({ type: FastGrowingGamesResponseDto })
+  findAllFastGrowing(): Promise<FastGrowingGamesResponseDto> {
+    return this.gamesService.findAllFastGrowing();
   }
 
   @Get(':appid')

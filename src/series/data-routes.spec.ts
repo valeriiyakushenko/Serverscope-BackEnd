@@ -29,6 +29,9 @@ describe('data routes', () => {
     findFastGrowing: jest
       .fn()
       .mockResolvedValue({ calculatedAt: null, data: [] }),
+    findAllFastGrowing: jest
+      .fn()
+      .mockResolvedValue({ calculatedAt: null, games: [] }),
     findRegions: jest.fn().mockResolvedValue({ from: null, data: [] }),
   };
   const servers = {
@@ -90,6 +93,7 @@ describe('data routes', () => {
     '/games/440/maps',
     '/games/440/regions',
     '/games/440/fast-growing',
+    '/games/fast-growing',
   ])('%s is open to the site, and needs a key under /v1', async (url) => {
     await get(url).expect(200);
     await get(`/v1${url}`).expect(401);
@@ -131,6 +135,11 @@ describe('data routes', () => {
       limit: 5,
     });
   });
+
+  it.each(['/games/fast-growing', '/v1/games/fast-growing'])(
+    '%s is the list of all games, not a game id',
+    (url) => get(url, 'key').expect(200, { calculatedAt: null, games: [] }),
+  );
 
   it('answers 404 for an unknown game', () =>
     get('/games/440/flags').expect(404));
