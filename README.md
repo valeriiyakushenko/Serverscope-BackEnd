@@ -62,14 +62,14 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 | Bucket | Size | Refill | Applies to |
 |---|---|---|---|
-| key, `free` | 120 | 2 per second | `/v1/servers…`, `/v1/games…` and `/v1/webhooks` (every new key is `free`) |
-| key, `pro` / `enterprise` | 600 / 3000 | 10 / 50 per second | defined, not issued yet |
-| IP, `site` | 60 | 1 per second | website routes, `/health` and `/v1/keys` |
+| key, `free` | 600 | 20 per second | `/v1/servers…`, `/v1/games…` and `/v1/webhooks` (every new key is `free`) |
+| key, `pro` / `enterprise` | 1500 / 3000 | 50 / 100 per second | defined, not issued yet |
+| IP, `site` | 300 | 10 per second | website routes, `/health` and `/v1/keys` |
 | IP, `auth` | 5 | 5 per minute | register and login, against password guessing |
 
 All keys of one developer share one bucket, so switching keys does not raise the limit. A developer can have up to 5 active keys; the sixth gets `409` until one is revoked.
 
-A server page on the site takes 5 requests, and search sends one per keystroke. A bucket of 60 is enough for a person, while 1 request per second stops scraping.
+Everyone behind one Wi-Fi address shares one `site` bucket, and a server page takes 7 requests. So 300 requests let 42 people open a server page at the same moment, and 10 per second is enough for 30 people who click around the site every 10 seconds each (about 9 requests per second, as part of the pages comes from the browser's memory). Every key tariff is above `site`, so a key is never worse than no key.
 
 **Webhooks.** A key can subscribe up to 5 HTTPS addresses to events of a game or a server: `server.offline`, `server.online` (top-100 servers of each game), `ranking.top_entered` and `anomaly.detected`. Every delivery is signed: `X-Serverscope-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` with the secret shown when the webhook is created. Deliveries wait in a Redis queue. Any answer except 2xx within 5 seconds is retried after 1, 5, 30 and 120 minutes. A delivery can arrive twice, so skip a repeated `X-Serverscope-Delivery`. Private and local addresses are refused when the webhook is created and again before every request.
 
