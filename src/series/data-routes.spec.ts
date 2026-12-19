@@ -26,6 +26,9 @@ describe('data routes', () => {
     findFlags: jest.fn().mockRejectedValue(new NotFoundException()),
     findChart: jest.fn().mockResolvedValue({ points: [] }),
     findMaps: jest.fn().mockResolvedValue({ from: null, data: [] }),
+    findFastGrowing: jest
+      .fn()
+      .mockResolvedValue({ calculatedAt: null, data: [] }),
     findRegions: jest.fn().mockResolvedValue({ from: null, data: [] }),
   };
   const servers = {
@@ -86,6 +89,7 @@ describe('data routes', () => {
     '/games/440/forecast',
     '/games/440/maps',
     '/games/440/regions',
+    '/games/440/fast-growing',
   ])('%s is open to the site, and needs a key under /v1', async (url) => {
     await get(url).expect(200);
     await get(`/v1${url}`).expect(401);
@@ -119,6 +123,7 @@ describe('data routes', () => {
     await get('/v1/games/440/maps?period=90d', 'key').expect(400);
     await get('/games/440/maps?period=90d').expect(400);
     await get('/games/0/regions').expect(400);
+    await get('/games/0/fast-growing').expect(400);
     await get('/v1/games/440/maps?limit=101', 'key').expect(400);
     await get('/v1/games/440/maps?limit=5', 'key').expect(200);
     expect(games.findMaps).toHaveBeenLastCalledWith(440, {

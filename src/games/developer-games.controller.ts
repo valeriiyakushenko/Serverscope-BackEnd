@@ -28,6 +28,7 @@ import {
   QueryGamesDto,
 } from './dto/query-games.dto';
 import {
+  FastGrowingResponseDto,
   GameChartResponseDto,
   GameDto,
   GameMapsResponseDto,
@@ -93,6 +94,18 @@ export class DeveloperGamesController {
     @Query() query: GameRegionsQueryDto,
   ): Promise<GameRegionsResponseDto> {
     return this.gamesService.findRegions(appid, query);
+  }
+
+  @Get(':appid/fast-growing')
+  @ApiOperation({
+    summary: 'Get servers of a game whose online has grown fast lately',
+  })
+  @ApiOkResponse({ type: FastGrowingResponseDto })
+  @ApiNotFoundResponse({ description: 'Game not found' })
+  findFastGrowing(
+    @Param('appid', ParseIdPipe) appid: number,
+  ): Promise<FastGrowingResponseDto> {
+    return this.gamesService.findFastGrowing(appid);
   }
 
   @Get(':appid/forecast')

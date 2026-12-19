@@ -48,6 +48,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `GET /servers/:id/uptime-chart` | share of time with players, by hour or by day |
 | `GET /servers/:id/forecast`, `/games/:appid/forecast` | expected online by hour: 24 hours for the top 100 servers of a game, 7 days for a game |
 | `GET /servers/:id/flags`, `/games/:appid/flags` | anomaly flags of the last 7 checked days with their reasons |
+| `GET /games/:appid/fast-growing` | servers whose average online has grown fast lately, recalculated once a day |
 | `/v1/servers…`, `/v1/games…` | the same server and game routes, with an API key |
 | `GET /v1/games/:appid/chart` | online history of a game by hour, up to 90 days |
 | `GET /v1/games/:appid/maps`, `/regions` | average and peak online by map and by region |
@@ -150,6 +151,7 @@ We work in `dev`. A push to `main` is a deploy: [GitHub Actions](.github/workflo
 - Game: `id, appid, name, image_link, players, servers, hourly_online[24], updated_at`
 - Server: `id, ip, queryPort, gamePort, name, appid, map, isSecure, isDedicated, os, region, country, maxPlayers, players, rank, hourlyOnline[24], isOnline, version, lastSeenAt, updatedAt, popularity, stability`
 - Lists: `{ data, total, page, limit }` (servers also return `totalPages`). Up to 100 items per page.
+- Fast growing servers: `{ calculatedAt, data: [{ place, id, name, ip, gamePort, averagePlayers, previousAveragePlayers }] }`. `data` is empty if no server of the game grows fast that day. `previousAveragePlayers` is 0 for a new server.
 - Charts: `{ points: [...] }` with `time` and the values of each point.
 
 </details>
@@ -160,7 +162,7 @@ We work in `dev`. A push to `main` is a deploy: [GitHub Actions](.github/workflo
 src/
   main.ts           bootstrap: URI versioning, validation, error filter, Swagger
   app.module.ts     config, TypeORM, modules
-  games/            /games and /v1/games: list, history, maps, regions
+  games/            /games and /v1/games: list, history, maps, regions, fast growing servers
   series/           forecasts and anomaly flags of games and servers
   servers/          /servers and /v1/servers: lists, maps, charts
   developers/       /v1/auth and /v1/keys, API key, JWT and rate-limit guards

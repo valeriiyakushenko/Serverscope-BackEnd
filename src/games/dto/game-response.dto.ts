@@ -101,6 +101,40 @@ export class GameMapsResponseDto {
   @ApiProperty({ type: [GameMapDto] }) data: GameMapDto[];
 }
 
+export class FastGrowingServerDto {
+  @ApiProperty({ description: 'Place in the list, 1 = the fastest growth' })
+  place: number;
+  @ApiProperty({ description: 'Server id, as in /servers/:id' }) id: number;
+  @ApiProperty() name: string;
+  @ApiProperty() ip: string;
+  @ApiProperty() gamePort: number;
+  @ApiProperty({
+    description:
+      'Average players now: the median of the last 3 full days. Not the players at this moment',
+  })
+  averagePlayers: number;
+  @ApiProperty({
+    description:
+      'Average players before: the best 3-day median between 6 weeks and 1 week ago. 0 = a new server',
+  })
+  previousAveragePlayers: number;
+}
+
+export class FastGrowingResponseDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'UTC day of the calculation (once a day, the same for all games). null before the first one',
+  })
+  calculatedAt: string | null;
+  @ApiProperty({
+    type: [FastGrowingServerDto],
+    description: 'Empty if no server of the game grows fast that day',
+  })
+  data: FastGrowingServerDto[];
+}
+
 export class GameRegionsResponseDto {
   @ApiProperty({
     type: String,

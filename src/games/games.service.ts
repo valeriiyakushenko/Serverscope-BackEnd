@@ -9,6 +9,8 @@ import {
   QueryGamesDto,
 } from './dto/query-games.dto';
 import {
+  FastGrowingResponseDto,
+  FastGrowingServerDto,
   GameChartPointDto,
   GameChartResponseDto,
   GameMapDto,
@@ -109,6 +111,34 @@ export class GamesService {
     { period = '7d' }: GameRegionsQueryDto,
   ): Promise<GameRegionsResponseDto> {
     return this.findPlaces<GameRegionDto>('region', appid, period, null);
+  }
+
+  async findFastGrowing(appid: number): Promise<FastGrowingResponseDto> {
+    await this.findByAppid(appid);
+    // the last day of the whole table: the Worker writes all games together,
+    // so a game without rows that day has an empty list, not its previous one
+    const [{ day }] = await this.gameRepository.query<{ day: Date | null }[]>(
+      `SELECT MAX(calculated_at) AS day FROM fast_growing_servers`,
+    );
+    if (!day) return { calculatedAt: null, data: [] };
+
+    // a server that has switched to another game since the calculation is left out
+    const data = await this.gameRepository.query<FastGrowingServerDto[]>(
+      `SELECT
+         f.rank AS place,
+         s.id,
+         s.name,
+         s.ip,
+         s.game_port AS "gamePort",
+         ROUND(f.level, 1)::float AS "averagePlayers",
+         ROUND(f.base, 1)::float AS "previousAveragePlayers"
+       FROM fast_growing_servers f
+       JOIN servers s ON s.id = f.server_id AND s.appid = f.appid
+       WHERE f.calculated_at = $1 AND f.appid = $2
+       ORDER BY f.rank`,
+      [day, appid],
+    );
+    return { calculatedAt: day.toISOString(), data };
   }
 
   // Averages over the whole hours of the period. A map or region missing from a collection had 0 players then,
