@@ -43,8 +43,8 @@ describe('RateLimitGuard', () => {
     await expect(promise).resolves.toBe(true);
     expect(evalMock.mock.calls[0].slice(2, 5)).toEqual([
       'rate_limit:developer:3',
-      600,
-      10,
+      1500,
+      50,
     ]);
   });
 
@@ -60,18 +60,21 @@ describe('RateLimitGuard', () => {
     expect(await bucketOf(7, 3)).not.toBe(await bucketOf(9, 4));
   });
 
-  it('gives a free key a higher limit than no key', async () => {
+  it('gives every tariff a higher limit than no key and the tariff below', async () => {
     const limitsOf = async (request: Record<string, unknown>) => {
       const { promise, evalMock } = run(allow, request);
       await promise;
       return (evalMock.mock.calls[0] as unknown[]).slice(3, 5) as number[];
     };
-    const [keyBurst, keyRefill] = await limitsOf({
-      apiKey: { id: 7, tariff: 'free', developer: { id: 3 } },
-    });
-    const [ipBurst, ipRefill] = await limitsOf({ ip: '1.2.3.4' });
-    expect(keyBurst).toBeGreaterThan(ipBurst);
-    expect(keyRefill).toBeGreaterThan(ipRefill);
+    let [burst, refill] = await limitsOf({ ip: '1.2.3.4' });
+    for (const tariff of ['free', 'pro', 'enterprise']) {
+      const [nextBurst, nextRefill] = await limitsOf({
+        apiKey: { id: 7, tariff, developer: { id: 3 } },
+      });
+      expect(nextBurst).toBeGreaterThan(burst);
+      expect(nextRefill).toBeGreaterThan(refill);
+      [burst, refill] = [nextBurst, nextRefill];
+    }
   });
 
   it('uses the per-IP site bucket without a key', async () => {
@@ -79,8 +82,8 @@ describe('RateLimitGuard', () => {
     await expect(promise).resolves.toBe(true);
     expect(evalMock.mock.calls[0].slice(2, 5)).toEqual([
       'rate_limit:ip:site:1.2.3.4',
-      60,
-      1,
+      300,
+      10,
     ]);
   });
 

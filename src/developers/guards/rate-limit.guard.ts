@@ -21,17 +21,17 @@ interface TariffConfig {
 
 // Every tariff stays above IP_LIMITS.site, so a key is never worse than no key
 const TARIFF_LIMITS: Record<string, TariffConfig> = {
-  free: { capacity: 120, refillPerSec: 2 },
-  pro: { capacity: 600, refillPerSec: 10 },
-  enterprise: { capacity: 3000, refillPerSec: 50 },
+  free: { capacity: 600, refillPerSec: 20 },
+  pro: { capacity: 1500, refillPerSec: 50 },
+  enterprise: { capacity: 3000, refillPerSec: 100 },
 };
 
 // Requests without a key are limited per IP.
-// site: a server page is 5 requests and search fires one per keystroke,
-// so a burst of 60 is never hit by a person, while 1/s caps scraping.
+// site: a whole room behind one Wi-Fi address shares the bucket. A server page is 7 requests, so 300 is
+// 42 of them at once. 30 people with a click every 10 seconds each need about 9 requests per second.
 // auth: 5 login or register attempts per minute against password guessing.
 const IP_LIMITS = {
-  site: { capacity: 60, refillPerSec: 1 },
+  site: { capacity: 300, refillPerSec: 10 },
   auth: { capacity: 5, refillPerSec: 5 / 60 },
 } satisfies Record<string, TariffConfig>;
 
