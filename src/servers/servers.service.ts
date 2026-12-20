@@ -336,8 +336,6 @@ export class ServersService {
       daily AS (
         SELECT DISTINCT ON (DATE_TRUNC('day', calculated_at))
           DATE_TRUNC('day', calculated_at) AS day,
-          rank,
-          score,
           uptime_ratio
         FROM server_rankings
         WHERE server_id = $1
@@ -353,10 +351,12 @@ export class ServersService {
       )
       SELECT
         s.day           AS time,
-        d.rank          AS rank,
-        d.score         AS score,
+        r.rank          AS rank,
+        r.score         AS score,
         d.uptime_ratio  AS "uptimeRatio"
       FROM slots s
+      -- rating v2, the same row the Worker copies to servers.rank; daily uptime is kept only with rating v1
+      LEFT JOIN server_rankings_v2 r ON r.server_id = $1 AND r.calculated_at = s.day
       LEFT JOIN daily d ON d.day = s.day
       ORDER BY s.day ASC
     `;
