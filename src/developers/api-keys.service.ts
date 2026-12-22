@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { createHash, randomBytes } from 'crypto';
+import { Webhook } from '../webhooks/webhook.entity';
 import { ApiKey } from './api-key.entity';
 
 const MAX_ACTIVE_KEYS = 5;
@@ -77,14 +78,13 @@ export class ApiKeysService {
       throw new NotFoundException('API key not found');
     }
 
-    if (!apiKey.is_revoked) {
-      apiKey.is_revoked = true;
-      await this.apiKeyRepository.save(apiKey);
-    }
+    // Nobody can list or delete the webhooks of a revoked key, so they go with it.
+    // Revoking again repeats this for keys revoked before webhooks were removed here
+    await this.apiKeyRepository.manager.transaction(async (manager) => {
+      await manager.update(ApiKey, keyId, { is_revoked: true });
+      await manager.delete(Webhook, { api_key: { id: keyId } });
+    });
 
-    return {
-      id: apiKey.id,
-      isRevoked: apiKey.is_revoked,
-    };
+    return { id: keyId, isRevoked: true };
   }
 }

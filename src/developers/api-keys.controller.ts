@@ -52,7 +52,7 @@ export class ApiKeysController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Revoke an API key by ID' })
+  @ApiOperation({ summary: 'Revoke an API key by ID and delete its webhooks' })
   @ApiOkResponse({ description: 'API key successfully revoked' })
   @ApiNotFoundResponse({ description: 'API key not found' })
   revoke(@Req() req: Request, @Param('id', ParseIdPipe) id: number) {
