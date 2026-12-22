@@ -11,6 +11,7 @@ import { Reflector } from '@nestjs/core';
 import { Request, Response } from 'express';
 import Redis from 'ioredis';
 import { ApiKey } from '../api-key.entity';
+import { ipBucket } from '../ip-bucket';
 
 export const REDIS_CLIENT = 'REDIS_CLIENT';
 
@@ -109,16 +110,16 @@ export class RateLimitGuard implements CanActivate {
       // Per developer, not per key: rotating keys must not multiply the limit
       redisKey = `rate_limit:developer:${apiKey.developer.id}`;
     } else {
-      // IPv4 clients show up as ::ffff:a.b.c.d on a dual-stack socket
-      const ip = (request.ip ?? '').replace(/^::ffff:/, '');
-      if (this.exemptIps.has(ip)) return true;
+      const ip = request.ip ?? '';
+      const bucket = ipBucket(ip);
+      if (this.exemptIps.has(ip) || this.exemptIps.has(bucket)) return true;
       const tier =
         this.reflector.getAllAndOverride(RateLimitTier, [
           context.getHandler(),
           context.getClass(),
         ]) ?? 'site';
       config = IP_LIMITS[tier];
-      redisKey = `rate_limit:ip:${tier}:${request.ip}`;
+      redisKey = `rate_limit:ip:${tier}:${bucket}`;
     }
     const nowInSeconds = Date.now() / 1000;
 
