@@ -53,6 +53,9 @@ function toNumberOrNull(value: number | string | null): number | null {
 // servers with no players for this long are left out of lists; their page and history stay reachable by id
 const HIDE_AFTER = '5 days';
 
+// rankings are daily: an older one is not the current popularity and stability of a server that has left the ranking
+const RANKING_MAX_AGE = '36 hours';
+
 const slotOf = (time: string): string =>
   `date_bin('15 minutes', ${time}, '2000-01-01 00:00+00')`;
 
@@ -210,6 +213,7 @@ export class ServersService {
          stability::float  AS stability
        FROM server_rankings
        WHERE server_id = ANY($1)
+         AND calculated_at >= NOW() - INTERVAL '${RANKING_MAX_AGE}'
        ORDER BY server_id, calculated_at DESC`,
       [serverIds],
     );
