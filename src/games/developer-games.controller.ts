@@ -28,6 +28,8 @@ import {
   QueryGamesDto,
 } from './dto/query-games.dto';
 import {
+  FastGrowingGamesResponseDto,
+  FastGrowingResponseDto,
   GameChartResponseDto,
   GameDto,
   GameMapsResponseDto,
@@ -52,6 +54,16 @@ export class DeveloperGamesController {
   @ApiOkResponse({ type: GamesListResponseDto })
   findAll(@Query() query: QueryGamesDto): Promise<GamesListResponseDto> {
     return this.gamesService.findAll(query);
+  }
+
+  // before :appid, which would take "fast-growing" for an id
+  @Get('fast-growing')
+  @ApiOperation({
+    summary: 'Get servers of all games whose online has grown fast lately',
+  })
+  @ApiOkResponse({ type: FastGrowingGamesResponseDto })
+  findAllFastGrowing(): Promise<FastGrowingGamesResponseDto> {
+    return this.gamesService.findAllFastGrowing();
   }
 
   @Get(':appid')
@@ -93,6 +105,18 @@ export class DeveloperGamesController {
     @Query() query: GameRegionsQueryDto,
   ): Promise<GameRegionsResponseDto> {
     return this.gamesService.findRegions(appid, query);
+  }
+
+  @Get(':appid/fast-growing')
+  @ApiOperation({
+    summary: 'Get servers of a game whose online has grown fast lately',
+  })
+  @ApiOkResponse({ type: FastGrowingResponseDto })
+  @ApiNotFoundResponse({ description: 'Game not found' })
+  findFastGrowing(
+    @Param('appid', ParseIdPipe) appid: number,
+  ): Promise<FastGrowingResponseDto> {
+    return this.gamesService.findFastGrowing(appid);
   }
 
   @Get(':appid/forecast')

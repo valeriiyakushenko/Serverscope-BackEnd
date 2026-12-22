@@ -9,6 +9,9 @@ import {
   QueryGamesDto,
 } from './dto/query-games.dto';
 import {
+  FastGrowingGameDto,
+  FastGrowingGamesResponseDto,
+  FastGrowingResponseDto,
   GameChartPointDto,
   GameChartResponseDto,
   GameMapDto,
@@ -109,6 +112,48 @@ export class GamesService {
     { period = '7d' }: GameRegionsQueryDto,
   ): Promise<GameRegionsResponseDto> {
     return this.findPlaces<GameRegionDto>('region', appid, period, null);
+  }
+
+  async findFastGrowing(appid: number): Promise<FastGrowingResponseDto> {
+    await this.findByAppid(appid);
+    const { calculatedAt, games } = await this.findAllFastGrowing(appid);
+    return { calculatedAt, data: games[0]?.data ?? [] };
+  }
+
+  // Without appid: every game that has fast growing servers, the most played first
+  async findAllFastGrowing(
+    appid?: number,
+  ): Promise<FastGrowingGamesResponseDto> {
+    // the last day of the whole table: the Worker writes all games together,
+    // so a game without rows that day has an empty list, not its previous one
+    const [{ day }] = await this.gameRepository.query<{ day: Date | null }[]>(
+      `SELECT MAX(calculated_at) AS day FROM fast_growing_servers`,
+    );
+    if (!day) return { calculatedAt: null, games: [] };
+
+    // a server that has switched to another game since the calculation is left out
+    const games = await this.gameRepository.query<FastGrowingGameDto[]>(
+      `SELECT
+         g.appid,
+         g.name,
+         JSON_AGG(JSON_BUILD_OBJECT(
+           'place', f.rank,
+           'id', s.id,
+           'name', s.name,
+           'ip', s.ip,
+           'gamePort', s.game_port,
+           'averagePlayers', ROUND(f.level, 1),
+           'previousAveragePlayers', ROUND(f.base, 1)
+         ) ORDER BY f.rank) AS data
+       FROM fast_growing_servers f
+       JOIN servers s ON s.id = f.server_id AND s.appid = f.appid
+       JOIN games g ON g.appid = f.appid
+       WHERE f.calculated_at = $1 AND ($2::int IS NULL OR f.appid = $2)
+       GROUP BY g.id
+       ORDER BY g.players DESC, g.appid`,
+      [day, appid ?? null],
+    );
+    return { calculatedAt: day.toISOString(), games };
   }
 
   // Averages over the whole hours of the period. A map or region missing from a collection had 0 players then,
