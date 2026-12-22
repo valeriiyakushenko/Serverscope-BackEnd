@@ -4,6 +4,7 @@ import {
   Column,
   ManyToOne,
   CreateDateColumn,
+  Index,
   JoinColumn,
 } from 'typeorm';
 import { Developer } from './developer.entity';
@@ -13,6 +14,8 @@ export class ApiKey {
   @PrimaryGeneratedColumn()
   id: number;
 
+  // every /v1 request finds its key by this column
+  @Index({ unique: true })
   @Column()
   key_hash: string;
 

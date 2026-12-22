@@ -11,6 +11,7 @@ import { Reflector } from '@nestjs/core';
 import { Request, Response } from 'express';
 import Redis from 'ioredis';
 import { ApiKey } from '../api-key.entity';
+import { ipBucket } from '../ip-bucket';
 
 export const REDIS_CLIENT = 'REDIS_CLIENT';
 
@@ -30,19 +31,24 @@ const TARIFF_LIMITS: Record<string, TariffConfig> = {
 // site: a whole room behind one Wi-Fi address shares the bucket. A server page is 7 requests, so 300 is
 // 42 of them at once. 30 people with a click every 10 seconds each need about 9 requests per second.
 // auth: 5 login or register attempts per minute against password guessing.
+// badKey: requests with an unknown or revoked API key. As wide as site, so that one broken client does not
+// lock out the valid keys behind the same address.
 const IP_LIMITS = {
   site: { capacity: 300, refillPerSec: 10 },
   auth: { capacity: 5, refillPerSec: 5 / 60 },
+  badKey: { capacity: 300, refillPerSec: 10 },
 } satisfies Record<string, TariffConfig>;
 
-export const RateLimitTier =
-  Reflector.createDecorator<keyof typeof IP_LIMITS>();
+type IpTier = keyof typeof IP_LIMITS;
+
+export const RateLimitTier = Reflector.createDecorator<IpTier>();
 
 const TOKEN_BUCKET_LUA = `
 local key = KEYS[1]
 local capacity = tonumber(ARGV[1])
 local refill_rate = tonumber(ARGV[2])
 local now = tonumber(ARGV[3])
+local cost = tonumber(ARGV[4])
 
 local data = redis.call('HMGET', key, 'tokens', 'last_refill')
 local tokens = tonumber(data[1])
@@ -62,7 +68,7 @@ local retry_after = 0
 
 if tokens >= 1 then
   allowed = 1
-  tokens = tokens - 1
+  tokens = tokens - cost
 else
   allowed = 0
   retry_after = math.ceil((1 - tokens) / refill_rate)
@@ -76,15 +82,15 @@ local reset_after = math.ceil((capacity - tokens) / refill_rate)
 return { allowed, math.floor(tokens), retry_after, reset_after }
 `;
 
-@Injectable()
-export class RateLimitGuard implements CanActivate {
+// Not a provider: each guard makes its own, all the state is in Redis
+export class RateLimiter {
+  // Addresses without the per-IP limit, e.g. a load-test machine in the LAN
+  private readonly exemptIps: Set<string>;
+
   constructor(
-    @Inject(REDIS_CLIENT)
     private readonly redis: Redis,
-    private readonly reflector: Reflector,
     config: ConfigService,
   ) {
-    // Addresses without the per-IP limit, e.g. a load-test machine in the LAN
     this.exemptIps = new Set(
       (config.get<string>('RATE_LIMIT_EXEMPT_IPS') ?? '')
         .split(',')
@@ -93,35 +99,34 @@ export class RateLimitGuard implements CanActivate {
     );
   }
 
-  private readonly exemptIps: Set<string>;
+  // Per developer, not per key: rotating keys must not multiply the limit
+  async spendForKey(apiKey: ApiKey, response: Response): Promise<void> {
+    const config = TARIFF_LIMITS[apiKey.tariff] ?? TARIFF_LIMITS.free;
+    const redisKey = `rate_limit:developer:${apiKey.developer.id}`;
+    await this.spend(redisKey, config, 1, response);
+  }
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const http = context.switchToHttp();
-    const request = http.getRequest<Request>();
-    const response = http.getResponse<Response>();
+  // Cost 0 only checks that the bucket is not empty
+  async spendForIp(
+    request: Request,
+    response: Response,
+    tier: IpTier,
+    cost: 0 | 1 = 1,
+  ): Promise<void> {
+    const ip = request.ip ?? '';
+    const bucket = ipBucket(ip);
+    if (this.exemptIps.has(ip) || this.exemptIps.has(bucket)) return;
+    const redisKey = `rate_limit:ip:${tier}:${bucket}`;
+    await this.spend(redisKey, IP_LIMITS[tier], cost, response);
+  }
 
-    // Дані ключа сюди вже поклав попередній ApiKeyGuard
-    const apiKey = request['apiKey'] as ApiKey | undefined;
-    let config: TariffConfig;
-    let redisKey: string;
-    if (apiKey) {
-      config = TARIFF_LIMITS[apiKey.tariff] ?? TARIFF_LIMITS.free;
-      // Per developer, not per key: rotating keys must not multiply the limit
-      redisKey = `rate_limit:developer:${apiKey.developer.id}`;
-    } else {
-      // IPv4 clients show up as ::ffff:a.b.c.d on a dual-stack socket
-      const ip = (request.ip ?? '').replace(/^::ffff:/, '');
-      if (this.exemptIps.has(ip)) return true;
-      const tier =
-        this.reflector.getAllAndOverride(RateLimitTier, [
-          context.getHandler(),
-          context.getClass(),
-        ]) ?? 'site';
-      config = IP_LIMITS[tier];
-      redisKey = `rate_limit:ip:${tier}:${request.ip}`;
-    }
-    const nowInSeconds = Date.now() / 1000;
-
+  // Sets the X-RateLimit-* headers and throws 429 when the bucket is empty
+  private async spend(
+    redisKey: string,
+    config: TariffConfig,
+    cost: 0 | 1,
+    response: Response,
+  ): Promise<void> {
     let result: [number, number, number, number];
     try {
       result = (await this.redis.eval(
@@ -130,11 +135,12 @@ export class RateLimitGuard implements CanActivate {
         redisKey,
         config.capacity,
         config.refillPerSec,
-        nowInSeconds,
+        Date.now() / 1000,
+        cost,
       )) as [number, number, number, number];
     } catch {
       // Without Redis the limit cannot be counted: serve the request unlimited
-      return true;
+      return;
     }
     const [allowed, remaining, retryAfter, resetAfter] = result;
 
@@ -149,7 +155,37 @@ export class RateLimitGuard implements CanActivate {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+  }
+}
 
+@Injectable()
+export class RateLimitGuard implements CanActivate {
+  private readonly limiter: RateLimiter;
+
+  constructor(
+    @Inject(REDIS_CLIENT) redis: Redis,
+    private readonly reflector: Reflector,
+    config: ConfigService,
+  ) {
+    this.limiter = new RateLimiter(redis, config);
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const http = context.switchToHttp();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
+
+    // Дані ключа сюди вже поклав попередній ApiKeyGuard
+    const apiKey = request['apiKey'] as ApiKey | undefined;
+    if (apiKey) {
+      await this.limiter.spendForKey(apiKey, response);
+    } else {
+      const tier = this.reflector.getAllAndOverride(RateLimitTier, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+      await this.limiter.spendForIp(request, response, tier ?? 'site');
+    }
     return true;
   }
 }

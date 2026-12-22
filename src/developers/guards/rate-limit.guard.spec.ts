@@ -87,6 +87,20 @@ describe('RateLimitGuard', () => {
     ]);
   });
 
+  it('counts all addresses of one IPv6 /64 in one bucket', async () => {
+    const bucketOf = async (ip: string) => {
+      const { promise, evalMock } = run(allow, { ip }, 'auth');
+      await promise;
+      return (evalMock.mock.calls[0] as unknown[])[2];
+    };
+    expect(await bucketOf('2001:db8:1:2::1')).toBe(
+      await bucketOf('2001:db8:1:2:aaaa:bbbb:cccc:dddd'),
+    );
+    expect(await bucketOf('2001:db8:1:2::1')).not.toBe(
+      await bucketOf('2001:db8:1:3::1'),
+    );
+  });
+
   it('uses the stricter auth bucket on routes marked auth', async () => {
     const { promise, evalMock } = run(allow, { ip: '1.2.3.4' }, 'auth');
     await expect(promise).resolves.toBe(true);
