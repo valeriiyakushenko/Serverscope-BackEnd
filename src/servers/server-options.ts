@@ -1,6 +1,14 @@
 // Filters of a game that come from the Steam "gametype" text of its servers. Only tags whose meaning is confirmed by
 // documentation, game code or the names of the servers are read; the sources are named next to each game.
 
+export interface ServerDetail {
+  key: string;
+  label: string;
+  value: string;
+  /** ISO date if the value is a moment, otherwise null */
+  time: string | null;
+}
+
 interface OptionGroup {
   key: string;
   label: string;
@@ -9,6 +17,8 @@ interface OptionGroup {
   valueLabel: (value: string) => string;
   /** a value of an open set (written by server owners) is offered from 2 servers */
   minServers?: number;
+  /** what the page of one server shows instead of the labels of the values */
+  details?: (tags: string[], now: number) => ServerDetail[];
 }
 
 /** A group with a fixed set of values: tag -> [value, label] */
@@ -96,6 +106,13 @@ const WIPE_AGES: Record<string, { label: string; seconds: number }> = {
   '7d': { label: 'Last 7 days', seconds: 168 * HOUR },
 };
 
+// Rust: ms of the last wipe, null if there is no tag or it is in the future
+function wipedAt(tags: string[], now: number): number | null {
+  const born = tags.find((t) => /^born\d+$/.test(t));
+  const time = born === undefined ? NaN : Number(born.slice(4)) * 1000;
+  return time > 0 && time <= now ? time : null;
+}
+
 const GMOD_NAMES: Record<string, string> = {
   sandbox: 'Sandbox',
   darkrp: 'DarkRP',
@@ -122,14 +139,20 @@ const GAMES: Record<number, OptionGroup[]> = {
       key: 'wiped',
       label: 'Last wipe',
       read: (tags, now) => {
-        const born = tags.find((t) => /^born\d+$/.test(t));
-        if (born === undefined) return [];
-        const age = now / 1000 - Number(born.slice(4));
+        const time = wipedAt(tags, now);
+        if (time === null) return [];
         return Object.keys(WIPE_AGES).filter(
-          (value) => age >= 0 && age <= WIPE_AGES[value].seconds,
+          (value) => now - time <= WIPE_AGES[value].seconds * 1000,
         );
       },
       valueLabel: (value) => WIPE_AGES[value].label,
+      details: (tags, now) => {
+        const time = wipedAt(tags, now);
+        if (time === null) return [];
+        const iso = new Date(time).toISOString();
+        const value = `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+        return [{ key: 'wiped', label: 'Last wipe', value, time: iso }];
+      },
     },
     byTag('wipe', 'Wipe schedule', {
       '^w': ['weekly', 'Weekly'],
@@ -245,6 +268,59 @@ const GAMES: Record<number, OptionGroup[]> = {
   ],
 };
 
+const detail = (key: string, label: string, value: string): ServerDetail => ({
+  key,
+  label,
+  value,
+  time: null,
+});
+
+const countryNames = new Intl.DisplayNames(['en'], {
+  type: 'region',
+  fallback: 'none',
+});
+
+function dayzDetails(tags: string[]): ServerDetail[] {
+  const speed = (tag: string): number | null => {
+    const text = tags.find((t) => new RegExp(`^${tag}\\d+(\\.\\d+)?$`).test(t));
+    return text === undefined ? null : Number(text.slice(tag.length));
+  };
+  const times = (n: number): string => `${Number(n.toFixed(2))}x`;
+  const details: ServerDetail[] = [];
+  const clock = tags.find((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
+  if (clock !== undefined) details.push(detail('clock', 'In-game time', clock));
+  const day = speed('etm');
+  if (day !== null) {
+    details.push(detail('daySpeed', 'Day speed', times(day)));
+    // at night the game multiplies both: checked by the clocks of the servers 15 minutes apart
+    const night = speed('entm');
+    if (night !== null) {
+      details.push(detail('nightSpeed', 'Night speed', times(day * night)));
+    }
+  }
+  return details;
+}
+
+// sv_location, the flag next to the server in the game (wiki.facepunch.com/gmod/Downloading_a_Dedicated_Server).
+// It is a country chosen by the owner, not a language
+function gmodDetails(tags: string[]): ServerDetail[] {
+  const code = tags
+    .find((t) => /^loc:(?!zz)[a-z]{2}$/.test(t)) // zz = unknown
+    ?.slice(4)
+    .toUpperCase();
+  const name =
+    code === 'EU'
+      ? 'European Union'
+      : code && countryNames.of(code === 'UK' ? 'GB' : code);
+  return name ? [detail('location', 'Location flag', name)] : [];
+}
+
+// Tags that are of use on the page of a server, but not as a filter
+const EXTRA_DETAILS: Record<number, (tags: string[]) => ServerDetail[]> = {
+  221100: dayzDetails,
+  4000: gmodDetails,
+};
+
 // Rust joins its short tags (^o^z), Garry's Mod separates tags with spaces; a TF2 tag can contain a space
 function tagsOf(appid: number, gametype: string): string[] {
   const text = gametype.toLowerCase();
@@ -269,6 +345,22 @@ export function readOptions(
   if (gametype.trim() === '') return new Map(); // unknown, not "no such tag"
   const tags = tagsOf(appid, gametype);
   return new Map(groups.map((g) => [g.key, new Set(g.read(tags, now))]));
+}
+
+/** The same tags in words, for the page of one server; several values of a group are joined */
+export function readDetails(
+  appid: number,
+  gametype: string,
+  now: number,
+): ServerDetail[] {
+  if (gametype.trim() === '') return [];
+  const tags = tagsOf(appid, gametype);
+  const groups = (GAMES[appid] ?? []).flatMap((g) => {
+    if (g.details) return g.details(tags, now);
+    const values = [...new Set(g.read(tags, now))].map((v) => g.valueLabel(v));
+    return values.length > 0 ? [detail(g.key, g.label, values.join(', '))] : [];
+  });
+  return [...groups, ...(EXTRA_DETAILS[appid]?.(tags) ?? [])];
 }
 
 /** "wipe:weekly,mode:pve" -> values by key. Several values of one key mean any of them, different keys mean all */

@@ -3,6 +3,7 @@ import {
   FilterRow,
   hasOptions,
   parseOptions,
+  readDetails,
   readOptions,
 } from './server-options';
 
@@ -68,6 +69,66 @@ describe('readOptions', () => {
       mode: ['koth'],
     });
     expect(read(730, 'empty,secure')).toEqual({});
+  });
+});
+
+describe('readDetails', () => {
+  const read = (appid: number, gametype: string) =>
+    readDetails(appid, gametype, NOW).map((d) => [d.key, d.value, d.time]);
+
+  it('Rust: the exact time of the wipe instead of its age', () => {
+    const born = Date.parse('2026-12-21T09:49:46Z') / 1000;
+    expect(
+      readDetails(252490, `mp1600,ptrak,^m,^p,EU,born${born},gmrust`, NOW),
+    ).toEqual([
+      {
+        key: 'wiped',
+        label: 'Last wipe',
+        value: '2026-12-21 09:49 UTC',
+        time: '2026-12-21T09:49:46.000Z',
+      },
+      {
+        key: 'wipe',
+        label: 'Wipe schedule',
+        value: 'Monthly',
+        time: null,
+      },
+      { key: 'mode', label: 'Mode', value: 'PvE', time: null },
+    ]);
+    // no tag, 0 and a time in the future are not a wipe
+    expect(read(252490, 'mp50,gmrust')).toEqual([]);
+    expect(read(252490, 'born0')).toEqual([]);
+    expect(read(252490, `born${NOW / 1000 + 60}`)).toEqual([]);
+  });
+
+  it('DayZ: clock and its speed; at night both speeds are multiplied', () => {
+    const tags = 'battleye,no3rd,privHive,lqs0,etm5.000000,entm2.500000,mod';
+    expect(read(221100, `${tags},13:01`)).toEqual([
+      ['view', 'First person only', null],
+      ['mods', 'Modded', null],
+      ['clock', '13:01', null],
+      ['daySpeed', '5x', null],
+      ['nightSpeed', '12.5x', null],
+    ]);
+    expect(read(221100, 'battleye,etm0.100000,25:00')).toEqual([
+      ['view', 'Third person allowed', null],
+      ['mods', 'No mods', null],
+      ['daySpeed', '0.1x', null],
+    ]);
+  });
+
+  it('other games', () => {
+    expect(read(4000, ' gm:darkrp gmc:rp loc:ru ver:261203')).toEqual([
+      ['mode', 'DarkRP', null],
+      ['location', 'Russia', null],
+    ]);
+    expect(read(4000, 'gm:sandbox loc:eu')[1][1]).toBe('European Union');
+    expect(read(4000, 'loc:zz')).toEqual([]);
+    expect(read(440, 'ctf,mge,nocrits')).toEqual([
+      ['mode', 'Capture the Flag, MGE (1v1)', null],
+    ]);
+    expect(read(221100, '')).toEqual([]);
+    expect(read(730, 'empty,secure')).toEqual([]);
   });
 });
 

@@ -36,6 +36,7 @@ describe('data routes', () => {
   };
   const servers = {
     findAll: jest.fn().mockResolvedValue({ data: [] }),
+    findInsights: jest.fn().mockResolvedValue({ details: [] }),
     findFilters: jest
       .fn()
       .mockResolvedValue({ regions: [], maps: [], options: [] }),
@@ -161,6 +162,15 @@ describe('data routes', () => {
     await get('/servers/filters?appid=730').expect('X-Cache', 'MISS');
     await get('/servers/filters?appid=730').expect('X-Cache', 'HIT');
     expect(servers.findFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the insights of a server to the site only', async () => {
+    const url = '/servers/5/insights';
+    await get(url).expect('X-Cache', 'MISS').expect(200);
+    await get(url).expect('X-Cache', 'HIT').expect(200);
+    expect(servers.findInsights).toHaveBeenCalledTimes(1);
+    await get('/servers/0/insights').expect(400);
+    await get(`/v1${url}`, 'key').expect(404);
   });
 
   it('answers 404 for an unknown game', () =>
