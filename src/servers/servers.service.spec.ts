@@ -117,3 +117,17 @@ describe('region and options in the list', () => {
     expect(builder.getRawMany).not.toHaveBeenCalled();
   });
 });
+
+it('daily uptime is dated by the day it is for, not by the day of its calculation', async () => {
+  const query = jest.fn().mockResolvedValue([]);
+  const service = new ServersService(
+    { existsBy: () => Promise.resolve(true) } as unknown as Repository<Server>,
+    { query } as unknown as Repository<ServerRanking>,
+    {} as SeriesService,
+  );
+  const day = "s.day - INTERVAL '1 day' AS time";
+  await service.findUptimeChart(1, { period: '7d' });
+  expect(query).toHaveBeenLastCalledWith(expect.stringContaining(day), [1]);
+  await service.findUptimeChart(1, { period: '24h' });
+  expect(query).toHaveBeenLastCalledWith(expect.not.stringContaining(day), [1]);
+});

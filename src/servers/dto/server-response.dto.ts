@@ -119,7 +119,11 @@ export class ServerRankChartResponseDto {
 }
 
 export class ServerUptimeChartPointDto {
-  @ApiProperty() time: string;
+  @ApiProperty({
+    description:
+      'Start of the hour (24h) or of the UTC day (3d/7d/30d) that the share is for. The last day is yesterday',
+  })
+  time: string;
   @ApiProperty({
     type: Number,
     nullable: true,

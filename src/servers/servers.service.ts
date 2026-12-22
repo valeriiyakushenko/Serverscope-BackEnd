@@ -479,7 +479,8 @@ export class ServersService {
           ) AS day
         )
         SELECT
-          s.day               AS time,
+          -- the ranking is calculated right after midnight from the 24 hours before it
+          s.day - INTERVAL '1 day' AS time,
           d.uptime_ratio      AS "uptimeRatio",
           1 - d.uptime_ratio  AS "downtimeRatio"
         FROM slots s
