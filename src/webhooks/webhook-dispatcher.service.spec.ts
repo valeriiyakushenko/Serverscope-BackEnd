@@ -133,19 +133,22 @@ describe('WebhookDispatcherService', () => {
       event('41', 'server.offline', 1, 730),
     ]);
     values.set('webhook:cursor', '40');
-    post.mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(500);
+    // every attempt ends 5 seconds after its tick
+    post.mockImplementation(() => {
+      now += 5_000;
+      return post.mock.calls.length === 1
+        ? Promise.reject(new Error('timeout'))
+        : Promise.resolve(500);
+    });
 
-    await service.tick();
-    expect(post).toHaveBeenCalledTimes(1);
-
-    for (const [i, minutes] of [1, 5, 30, 120].entries()) {
-      now += minutes * MINUTE - 1;
+    const sentAtMinute: number[] = [];
+    for (let minute = 0; minute <= 200; minute++) {
+      now = START + minute * MINUTE;
+      const before = post.mock.calls.length;
       await service.tick();
-      expect(post).toHaveBeenCalledTimes(i + 1); // not yet due
-      now += 1;
-      await service.tick();
-      expect(post).toHaveBeenCalledTimes(i + 2);
+      if (post.mock.calls.length > before) sentAtMinute.push(minute);
     }
+    expect(sentAtMinute).toEqual([0, 1, 6, 36, 156]);
     expect(queue.size).toBe(0);
     expect(new Set(post.mock.calls.map((call) => call[2]))).toEqual(
       new Set(['7-41']),

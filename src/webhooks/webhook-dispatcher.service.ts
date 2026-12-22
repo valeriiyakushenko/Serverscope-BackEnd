@@ -13,6 +13,9 @@ const QUEUE_KEY = 'webhook:queue'; // sorted set of jobs, score = time of the ne
 const EVENTS_PER_TICK = 1000;
 const JOBS_PER_BATCH = 100;
 const RETRY_DELAYS_MS = [1, 5, 30, 120].map((minutes) => minutes * 60_000);
+// The delay counts from the end of the attempt, some seconds after the tick. Without this
+// a retry would not be due yet at its own tick and would wait one more minute
+const RETRY_EARLY_MS = 10_000;
 
 interface EventRow {
   id: string; // bigint
@@ -185,7 +188,7 @@ export class WebhookDispatcherService implements OnModuleInit {
       .zrem(QUEUE_KEY, raw)
       .zadd(
         QUEUE_KEY,
-        Date.now() + delay,
+        Date.now() + delay - RETRY_EARLY_MS,
         JSON.stringify({ ...job, attempt: job.attempt + 1 }),
       )
       .exec();
