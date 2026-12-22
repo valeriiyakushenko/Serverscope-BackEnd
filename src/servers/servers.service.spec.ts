@@ -1,4 +1,5 @@
 import { Repository } from 'typeorm';
+import { QueryServersDto } from './dto/query-servers.dto';
 import { SeriesService } from '../series/series.service';
 import { ServerRanking } from './server-ranking.entity';
 import { Server } from './servers.entity';
@@ -62,5 +63,57 @@ describe('server fields added to the row', () => {
     for (const [sql] of rankingQuery.mock.calls as [string][]) {
       expect(sql).toContain("calculated_at >= NOW() - INTERVAL '36 hours'");
     }
+  });
+});
+
+describe('region and options in the list', () => {
+  const rows = [
+    { id: 1, ip: '8.8.8.8', tags: 'v2638,^w,^p' },
+    { id: 2, ip: '8.8.4.4', tags: 'v2638,^m,^p' },
+    { id: 3, ip: '77.88.8.8', tags: 'v2638,^w,^p' },
+  ];
+  const builder: Record<string, jest.Mock> = {
+    getRawMany: jest.fn().mockResolvedValue(rows),
+    getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+  };
+  for (const name of [
+    'clone',
+    'select',
+    'addSelect',
+    'where',
+    'andWhere',
+    'orderBy',
+    'addOrderBy',
+    'skip',
+    'take',
+  ]) {
+    builder[name] = jest.fn().mockReturnValue(builder);
+  }
+  const service = new ServersService(
+    { createQueryBuilder: () => builder } as unknown as Repository<Server>,
+    {} as Repository<ServerRanking>,
+    {} as SeriesService,
+  );
+  const idsOf = async (query: Partial<QueryServersDto>) => {
+    builder.andWhere.mockClear();
+    await service.findAll({ appid: 252490, ...query });
+    return (builder.andWhere.mock.calls as [string, { ids?: number[] }][])
+      .filter(([sql]) => sql.includes('server.id'))
+      .map(([, params]) => params.ids);
+  };
+
+  it('keeps the servers that match both', async () => {
+    expect(await idsOf({ region: 'NA' })).toEqual([[1, 2]]);
+    expect(await idsOf({ options: 'wipe:weekly' })).toEqual([[1, 3]]);
+    expect(
+      await idsOf({ region: 'NA', options: 'wipe:weekly,mode:pve' }),
+    ).toEqual([[1]]);
+    expect(await idsOf({ region: 'AF' })).toEqual([[]]);
+  });
+
+  it('reads no extra rows without them', async () => {
+    builder.getRawMany.mockClear();
+    expect(await idsOf({ map: 'Barren' })).toEqual([]);
+    expect(builder.getRawMany).not.toHaveBeenCalled();
   });
 });

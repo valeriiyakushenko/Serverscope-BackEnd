@@ -6,6 +6,42 @@ export class ServerMapDto {
   @ApiProperty() serverCount: number;
 }
 
+export class FilterValueDto {
+  @ApiProperty({ description: 'What to send in the list filter' })
+  value: string;
+  @ApiProperty({ description: 'Online servers with this value' })
+  servers: number;
+}
+
+export class FilterOptionValueDto extends FilterValueDto {
+  @ApiProperty() label: string;
+}
+
+export class FilterOptionDto {
+  @ApiProperty({ example: 'wipe' }) key: string;
+  @ApiProperty({ example: 'Wipe schedule' }) label: string;
+  @ApiProperty({ type: [FilterOptionValueDto] }) values: FilterOptionValueDto[];
+}
+
+export class ServerFiltersDto {
+  @ApiProperty({
+    type: [FilterValueDto],
+    description: 'NA, SA, EU, AS, OC, AF by the country of the IP address',
+  })
+  regions: FilterValueDto[];
+  @ApiProperty({
+    type: [FilterValueDto],
+    description:
+      'Maps with 2 servers and more. Empty if maps do not divide the servers of the game',
+  })
+  maps: FilterValueDto[];
+  @ApiProperty({
+    type: [FilterOptionDto],
+    description: 'Options of this game. Empty if it has none',
+  })
+  options: FilterOptionDto[];
+}
+
 export class ServerItemDto {
   @ApiProperty() id: number;
   @ApiProperty() ip: string;

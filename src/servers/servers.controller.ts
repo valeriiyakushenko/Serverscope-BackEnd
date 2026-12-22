@@ -19,6 +19,7 @@ import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { ServersService } from './servers.service';
 import {
   QueryServersDto,
+  QueryServersFiltersDto,
   QueryServersMapsDto,
   ServerChartQueryDto,
   ServerHistoryQueryDto,
@@ -29,6 +30,7 @@ import {
   ServerMapDto,
   ServerDetailDto,
   ServerChartResponseDto,
+  ServerFiltersDto,
   ServerRankChartResponseDto,
   ServerUptimeChartResponseDto,
 } from './dto/server-response.dto';
@@ -52,6 +54,18 @@ export class ServersController {
   @ApiOkResponse({ type: [ServerMapDto] })
   findMaps(@Query() query: QueryServersMapsDto): Promise<ServerMapDto[]> {
     return this.serversService.findMaps(query);
+  }
+
+  // before :id
+  @Get('filters')
+  @ApiOperation({
+    summary: 'Get region, map and game option filters of a game',
+  })
+  @ApiOkResponse({ type: ServerFiltersDto })
+  findFilters(
+    @Query() query: QueryServersFiltersDto,
+  ): Promise<ServerFiltersDto> {
+    return this.serversService.findFilters(query);
   }
 
   @Get(':id')

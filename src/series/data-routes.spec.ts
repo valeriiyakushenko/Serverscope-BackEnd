@@ -29,6 +29,10 @@ describe('data routes', () => {
     findRegions: jest.fn().mockResolvedValue({ from: null, data: [] }),
   };
   const servers = {
+    findAll: jest.fn().mockResolvedValue({ data: [] }),
+    findFilters: jest
+      .fn()
+      .mockResolvedValue({ regions: [], maps: [], options: [] }),
     findForecast: jest.fn().mockResolvedValue({ madeAt: null, points: [] }),
     findFlags: jest.fn().mockResolvedValue({ from: null, to: null, flags: [] }),
   };
@@ -81,6 +85,7 @@ describe('data routes', () => {
   afterAll(() => app.close());
 
   it.each([
+    '/servers/filters?appid=440',
     '/servers/5/forecast',
     '/servers/5/flags',
     '/games/440/forecast',
@@ -125,6 +130,23 @@ describe('data routes', () => {
       period: '7d',
       limit: 5,
     });
+  });
+
+  it('checks the filters of the server list', async () => {
+    await get('/servers/filters').expect(400);
+    await get('/servers?appid=440&region=eu').expect(400);
+    await get('/servers?appid=440&options=mode').expect(400);
+    await get('/servers?appid=440&options=mode:pve,').expect(400);
+    const url = 'servers?appid=440&region=EU&options=mode:pve,clan:4';
+    await get(`/${url}`).expect(200);
+    await get(`/v1/${url}`, 'key').expect(200);
+    expect(servers.findAll).toHaveBeenLastCalledWith(
+      expect.objectContaining({ region: 'EU', options: 'mode:pve,clan:4' }),
+    );
+    servers.findFilters.mockClear();
+    await get('/servers/filters?appid=730').expect('X-Cache', 'MISS');
+    await get('/servers/filters?appid=730').expect('X-Cache', 'HIT');
+    expect(servers.findFilters).toHaveBeenCalledTimes(1);
   });
 
   it('answers 404 for an unknown game', () =>
