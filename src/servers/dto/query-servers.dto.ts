@@ -6,11 +6,14 @@ import {
   IsInt,
   IsNotEmpty,
   IsOptional,
+  Matches,
   Max,
   Min,
 } from 'class-validator';
 import { IsFilterText } from '../../common/is-filter-text';
 import { INT4_MAX, MAX_PAGE } from '../../common/parse-id.pipe';
+import { REGIONS } from '../../geo/region';
+import type { Region } from '../../geo/region';
 
 export class QueryServersDto {
   @ApiProperty({ description: 'Game appid filter' })
@@ -61,10 +64,32 @@ export class QueryServersDto {
   @IsIn(['asc', 'desc'])
   sortOrder?: 'asc' | 'desc' = 'asc';
 
-  @ApiPropertyOptional({ description: 'Exact map filter' })
+  @ApiPropertyOptional({ description: 'Map name, in any letter case' })
   @IsOptional()
   @IsFilterText()
   map?: string;
+
+  @ApiPropertyOptional({
+    enum: REGIONS,
+    description:
+      'Continent of the country of the IP address (Russia is in EU). Servers without a country are in no region',
+  })
+  @IsOptional()
+  @IsIn(REGIONS)
+  region?: Region;
+
+  @ApiPropertyOptional({
+    description:
+      'Game options from /servers/filters as key:value, separated by commas. ' +
+      'Several values of one key match any of them, different keys must all match',
+    example: 'wipe:weekly,mode:pve',
+  })
+  @IsOptional()
+  @IsFilterText()
+  @Matches(/^[a-z]+:[^\s,:]+(,[a-z]+:[^\s,:]+)*$/, {
+    message: 'options must be key:value pairs separated by commas',
+  })
+  options?: string;
 
   @ApiPropertyOptional({ description: 'Filter by VAC-secured servers' })
   @IsOptional()
@@ -85,6 +110,16 @@ export class QueryServersDto {
   })
   @IsBoolean()
   isOnline?: boolean;
+}
+
+export class QueryServersFiltersDto {
+  @ApiProperty({ description: 'Game appid filter' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(INT4_MAX)
+  @IsNotEmpty()
+  appid: number;
 }
 
 export class QueryServersMapsDto {

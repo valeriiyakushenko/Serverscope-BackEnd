@@ -3,12 +3,20 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { escapeLike } from '../common/escape-like';
 import { countryOf } from '../geo/country';
+import { regionOf } from '../geo/region';
 import { SeriesService } from '../series/series.service';
 import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { Server } from './servers.entity';
 import { ServerRanking } from './server-ranking.entity';
 import {
+  countFilters,
+  FilterRow,
+  hasOptions,
+  parseOptions,
+} from './server-options';
+import {
   QueryServersDto,
+  QueryServersFiltersDto,
   QueryServersMapsDto,
   ServerChartQueryDto,
   ServerHistoryQueryDto,
@@ -16,6 +24,7 @@ import {
 } from './dto/query-servers.dto';
 import {
   ServersListResponseDto,
+  ServerFiltersDto,
   ServerMapDto,
   ServerDetailDto,
   ServerChartResponseDto,
@@ -135,6 +144,8 @@ export class ServersService {
       sortBy = 'rank',
       sortOrder = 'asc',
       map,
+      region,
+      options,
       isSecure,
       isOnline,
     } = query;
@@ -156,7 +167,7 @@ export class ServersService {
     }
 
     if (map !== undefined) {
-      qb.andWhere('server.map = :map', { map });
+      qb.andWhere('LOWER(server.map) = LOWER(:map)', { map });
     }
 
     if (isSecure !== undefined) {
@@ -165,6 +176,26 @@ export class ServersService {
 
     if (isOnline !== undefined) {
       qb.andWhere('server.isOnline = :isOnline', { isOnline });
+    }
+
+    // the country and the options are not columns: they are read from the servers that pass the filters above
+    if (region !== undefined || options !== undefined) {
+      const wanted = parseOptions(options ?? '');
+      const now = Date.now();
+      const candidates = await qb
+        .clone()
+        .select('server.id', 'id')
+        .addSelect('server.ip', 'ip')
+        .addSelect(options === undefined ? `''` : 'server.gametypeRaw', 'tags')
+        .getRawMany<{ id: number; ip: string; tags: string }>();
+      const ids = candidates
+        .filter(
+          (s) =>
+            (region === undefined || regionOf(s.ip) === region) &&
+            hasOptions(appid, s.tags, wanted, now),
+        )
+        .map((s) => s.id);
+      qb.andWhere('server.id = ANY(:ids)', { ids });
     }
 
     if (sortBy === 'rank') {
@@ -239,6 +270,18 @@ export class ServersService {
        ORDER BY "serverCount" DESC`,
       [appid, minServers],
     );
+  }
+
+  async findFilters({
+    appid,
+  }: QueryServersFiltersDto): Promise<ServerFiltersDto> {
+    const rows = await this.serverRepository.query<FilterRow[]>(
+      `SELECT ip, map, LOWER(map) AS "mapKey", gametype_raw AS gametype
+       FROM servers
+       WHERE appid = $1 AND is_online`,
+      [appid],
+    );
+    return countFilters(appid, rows, regionOf, Date.now());
   }
 
   async findOne(id: number): Promise<ServerDetailDto> {
@@ -436,7 +479,8 @@ export class ServersService {
           ) AS day
         )
         SELECT
-          s.day               AS time,
+          -- the ranking is calculated right after midnight from the 24 hours before it
+          s.day - INTERVAL '1 day' AS time,
           d.uptime_ratio      AS "uptimeRatio",
           1 - d.uptime_ratio  AS "downtimeRatio"
         FROM slots s
