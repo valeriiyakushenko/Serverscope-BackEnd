@@ -31,6 +31,7 @@ import {
   ServerDetailDto,
   ServerChartResponseDto,
   ServerFiltersDto,
+  ServerInsightsDto,
   ServerRankChartResponseDto,
   ServerUptimeChartResponseDto,
 } from './dto/server-response.dto';
@@ -73,6 +74,18 @@ export class ServersController {
   @ApiOkResponse({ type: ServerDetailDto })
   findOne(@Param('id', ParseIdPipe) id: number): Promise<ServerDetailDto> {
     return this.serversService.findOne(id);
+  }
+
+  @Get(':id/insights')
+  @ApiOperation({
+    summary: 'Get activity by weekday and hour, averages, record and game tags',
+  })
+  @ApiOkResponse({ type: ServerInsightsDto })
+  @ApiNotFoundResponse({ description: 'Server not found' })
+  findInsights(
+    @Param('id', ParseIdPipe) id: number,
+  ): Promise<ServerInsightsDto> {
+    return this.serversService.findInsights(id);
   }
 
   @Get(':id/chart')

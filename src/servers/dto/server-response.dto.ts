@@ -42,6 +42,77 @@ export class ServerFiltersDto {
   options: FilterOptionDto[];
 }
 
+export class ActivityCellDto {
+  @ApiProperty({ minimum: 1, maximum: 7, description: '1 = Monday, UTC' })
+  day: number;
+  @ApiProperty({ minimum: 0, maximum: 23, description: 'UTC' }) hour: number;
+  @ApiProperty({ description: 'Average players' }) players: number;
+}
+
+export class ServerActivityDto {
+  @ApiProperty({
+    type: [ActivityCellDto],
+    description: 'Last 28 days. An hour of the week without data has no cell',
+  })
+  cells: ActivityCellDto[];
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Hours per day, on average over the last 7 days, with 90% and more of the player limit. null = the limit changed in the last 48 hours (many Rust servers move it with the online)',
+  })
+  fullHoursPerDay: number | null;
+}
+
+export class ServerRecordDto {
+  @ApiProperty() players: number;
+  @ApiProperty({ example: '2026-12-21', description: 'UTC day' }) day: string;
+}
+
+export class ServerPassportDto {
+  @ApiProperty({ description: 'Servers of the game that have a rank' })
+  rankedServers: number;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Average players of the last 7 days. null = no data',
+  })
+  average7d: number | null;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'The same for the 7 days before them',
+  })
+  averagePrevious7d: number | null;
+  @ApiProperty({ type: ServerRecordDto, nullable: true })
+  record: ServerRecordDto | null;
+  @ApiProperty({ description: 'When the server was first seen' })
+  trackedSince: string;
+}
+
+export class ServerDetailItemDto {
+  @ApiProperty({ example: 'wipe' }) key: string;
+  @ApiProperty({ example: 'Wipe schedule' }) label: string;
+  @ApiProperty({ example: 'Weekly' }) value: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'ISO date if the value is a moment, otherwise null',
+  })
+  time: string | null;
+}
+
+export class ServerInsightsDto {
+  @ApiProperty({
+    type: ServerActivityDto,
+    nullable: true,
+    description: 'null = less than 7 days of data',
+  })
+  activity: ServerActivityDto | null;
+  @ApiProperty({ type: ServerPassportDto }) passport: ServerPassportDto;
+  @ApiProperty({ type: [ServerDetailItemDto] }) details: ServerDetailItemDto[];
+}
+
 export class ServerItemDto {
   @ApiProperty() id: number;
   @ApiProperty() ip: string;

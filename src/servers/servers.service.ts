@@ -8,11 +8,13 @@ import { SeriesService } from '../series/series.service';
 import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { Server } from './servers.entity';
 import { ServerRanking } from './server-ranking.entity';
+import { activityOf, averageOf, HourRow } from './server-insights';
 import {
   countFilters,
   FilterRow,
   hasOptions,
   parseOptions,
+  readDetails,
 } from './server-options';
 import {
   QueryServersDto,
@@ -25,6 +27,7 @@ import {
 import {
   ServersListResponseDto,
   ServerFiltersDto,
+  ServerInsightsDto,
   ServerMapDto,
   ServerDetailDto,
   ServerChartResponseDto,
@@ -303,6 +306,69 @@ export class ServersService {
       country: countryOf(server.ip),
       popularity: stats?.popularity ?? 0,
       stability: stats?.stability ?? 0,
+    };
+  }
+
+  async findInsights(id: number): Promise<ServerInsightsDto> {
+    const server = await this.serverRepository.findOneBy({ id });
+    if (!server) {
+      throw new NotFoundException(`Server with id ${id} not found`);
+    }
+
+    const [hours, records, [limit], rankedServers] = await Promise.all([
+      // a row for each hour that the game was collected in, also when the server had no players;
+      // the hours before the server was first seen are not its data
+      this.serverRepository.query<HourRow[]>(
+        `SELECT g.hour, g.samples, COALESCE(h.players_sum, 0) AS "playersSum"
+         FROM game_hourly g
+         LEFT JOIN online_hourly h ON h.server_id = $1 AND h.hour = g.hour
+         WHERE g.appid = $2
+           AND g.samples > 0
+           AND g.hour >= GREATEST(DATE_TRUNC('hour', NOW()) - INTERVAL '28 days', $3::timestamptz)
+         ORDER BY g.hour`,
+        [id, server.appid, server.createdAt],
+      ),
+      // online_daily ends yesterday, online_raw keeps the last 48 hours
+      this.serverRepository.query<{ players: number; day: string }[]>(
+        `SELECT players, TO_CHAR(day, 'YYYY-MM-DD') AS day
+         FROM (
+           SELECT players_max AS players, day FROM online_daily WHERE server_id = $1
+           UNION ALL
+           SELECT players, (recorded_at AT TIME ZONE 'UTC')::date FROM online_raw WHERE server_id = $1
+         ) points
+         ORDER BY players DESC, day ASC
+         LIMIT 1`,
+        [id],
+      ),
+      this.serverRepository.query<{ changed: boolean | null }[]>(
+        `SELECT MIN(max_players) <> MAX(max_players) AS changed
+         FROM online_raw
+         WHERE server_id = $1`,
+        [id],
+      ),
+      this.serverRepository
+        .createQueryBuilder('server')
+        .where('server.appid = :appid AND server.rank > 0', {
+          appid: server.appid,
+        })
+        .getCount(),
+    ]);
+
+    const now = Date.now();
+    return {
+      activity: activityOf(
+        hours,
+        limit.changed ? null : server.maxPlayers,
+        now,
+      ),
+      passport: {
+        rankedServers,
+        average7d: averageOf(hours, now, 0),
+        averagePrevious7d: averageOf(hours, now, 7),
+        record: records[0] ?? null,
+        trackedSince: server.createdAt.toISOString(),
+      },
+      details: readDetails(server.appid, server.gametypeRaw, now),
     };
   }
 
