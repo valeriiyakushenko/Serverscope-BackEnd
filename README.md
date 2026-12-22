@@ -71,7 +71,7 @@ All keys of one developer share one bucket, so switching keys does not raise the
 
 Everyone behind one Wi-Fi address shares one `site` bucket, and a server page takes 7 requests. So 300 requests let 42 people open a server page at the same moment, and 10 per second is enough for 30 people who click around the site every 10 seconds each (about 9 requests per second, as part of the pages comes from the browser's memory). Every key tariff is above `site`, so a key is never worse than no key.
 
-**Webhooks.** A key can subscribe up to 5 HTTPS addresses to events of a game or a server: `server.offline`, `server.online` (top-100 servers of each game), `ranking.top_entered` and `anomaly.detected`. Every delivery is signed: `X-Serverscope-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` with the secret shown when the webhook is created. Deliveries wait in a Redis queue. Any answer except 2xx within 5 seconds is retried after 1, 5, 30 and 120 minutes. A delivery can arrive twice, so skip a repeated `X-Serverscope-Delivery`. Private and local addresses are refused when the webhook is created and again before every request.
+**Webhooks.** A key can subscribe up to 5 HTTPS addresses to events of a game or a server: `server.offline`, `server.online` (top-100 servers of each game), `ranking.top_entered` and `anomaly.detected`. Every delivery is signed: `X-Serverscope-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` with the secret shown when the webhook is created. The Worker writes the events to the database, and the BackEnd picks them up once a minute, so the first attempt comes about 1–2 minutes after the event. Deliveries wait in a Redis queue. Any answer except 2xx within 5 seconds is retried after 1, 5, 30 and 120 minutes. A delivery can arrive twice, so skip a repeated `X-Serverscope-Delivery`. Private and local addresses are refused when the webhook is created and again before every request.
 
 **Response cache in Redis.** GET answers of the game and server routes are cached whole, with the request URL as the key. New data arrives every 15 minutes, and a collection ends about 2 minutes into its slot (at most 147 s on 10 Dec 2026). So every cached answer expires at minute 5 of the next slot (:05, :20, :35, :50), and stale data lives at most about 3 minutes after a collection. Limits are checked before the cache, so a cached answer still needs a valid key. Errors are not cached. The `X-Cache: HIT | MISS` header shows which one you got. Our first rough check was made on 10 Dec 2026 from a laptop over a VPN to the server, with 187 ms per round trip. The median for a 7-day online chart went from 1078 ms to 378 ms with the cache, and the cached answer matched the uncached one byte for byte.
 
@@ -81,16 +81,13 @@ Everyone behind one Wi-Fi address shares one `site` bucket, and a server page ta
 
 **Calls from a browser.** Any website can call `/v1` from its own pages: CORS is open there, because access is by key or token and never by cookies. A key used in a public page is visible to its visitors. The open website routes have no CORS.
 
-**Honest charts.** Charts include only finished intervals. A 15-minute slot without the server counts as 0 players, because the Worker stores only servers that have players. A day without a rating calculation is `null`, not 0, so a gap in the data does not look like a dead server.
+**Forecasts.** The Worker stores the forecasts of several models, and the API picks one for each hour by their measured errors. For a game it is Holt–Winters with a weekly season for the first 48 hours, then "same hour last week". For a server it is Holt–Winters with a daily season, for 24 hours only: after the first day it is no better than "same as yesterday". Every point names its model.
+
+**Honest charts.** Online charts are read from the Worker's tiered tables: 15-minute points for 24 hours, hourly sums for longer periods. They include only finished intervals. If the game was collected and the server was not in the list, it counts as 0 players, because the Worker stores only servers that have players. If there was no collection, or no rating calculation that day, the value is `null`, not 0, so a gap in the data does not look like a dead server.
 
 **Server countries.** `country` is found by the server's IP address in a file that is loaded into memory on start, so there is no outside request. It is `null` for Steam relay addresses (`169.254.x.x`), which hide the real one. `region` is different: it is the code the server itself reports to Steam.
 
 **Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. Text filters take up to 128 characters without null bytes. An unexpected failure is a 500 in the same shape: its cause goes to the log, not to the client. In search, `%`, `_` and `\` are matched literally.
-
-### In progress
-
-- Webhook events: the API side is ready, and the Worker will write the events.
-- Moving the charts to the Worker's new tiered tables.
 
 ## Quick start
 
