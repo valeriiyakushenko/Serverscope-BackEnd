@@ -175,7 +175,7 @@ export class RateLimitGuard implements CanActivate {
     const request = http.getRequest<Request>();
     const response = http.getResponse<Response>();
 
-    // Дані ключа сюди вже поклав попередній ApiKeyGuard
+    // ApiKeyGuard runs earlier and puts the key here
     const apiKey = request['apiKey'] as ApiKey | undefined;
     if (apiKey) {
       await this.limiter.spendForKey(apiKey, response);
