@@ -9,7 +9,7 @@
 ![Docker](https://img.shields.io/badge/Docker-image-2496ED?logo=docker&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-The REST API of Serverscope. It serves games, servers and their online, rank and uptime charts to our website and, with an API key, to other developers.
+The REST API of Serverscope. It serves games, servers and their online, rank and uptime charts to the website and, with an API key, to other developers.
 
 **Live: [serverscope.org/api](https://serverscope.org/api/games) · [Swagger](https://serverscope.org/api/v1/docs)**
 
@@ -40,13 +40,15 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | Route | What it returns |
 |---|---|
 | `GET /games`, `/games/:appid` | the 15 games: players and servers now, last 24 hours by hour |
-| `GET /servers?appid=…` | servers of a game: search, filters by IP, map, online, VAC, sorting by rank, players or name |
+| `GET /servers?appid=…` | servers of a game: search, filters by IP, region, map, game settings, online, VAC, sorting by rank, players or name |
 | `GET /servers/maps?appid=…` | maps with at least N servers |
+| `GET /servers/filters?appid=…` | regions, maps and game settings to filter by, with the number of servers |
 | `GET /servers/:id` | one server with its rank, popularity and stability |
 | `GET /servers/:id/chart` | online for 24 h (15-minute steps) or 3, 7, 30 days (hourly) |
 | `GET /servers/:id/rank-chart` | daily rank, score and uptime for 3, 7, 30 days |
 | `GET /servers/:id/uptime-chart` | share of time with players, by hour or by day |
 | `GET /servers/:id/forecast`, `/games/:appid/forecast` | expected online by hour: 24 hours for the top 100 servers of a game, 7 days for a game |
+| `GET /servers/:id/insights` | website only: usual online by weekday and hour, record, game settings from the server's tags |
 | `GET /servers/:id/flags`, `/games/:appid/flags` | anomaly flags of the last 7 checked days with their reasons |
 | `GET /games/fast-growing`, `/games/:appid/fast-growing` | servers whose average online has grown fast lately, for all games or for one, recalculated once a day |
 | `/v1/servers…`, `/v1/games…` | the same server and game routes, with an API key |
@@ -74,7 +76,7 @@ Everyone behind one Wi-Fi address shares one `site` bucket, and a server page ta
 
 **Webhooks.** A key can subscribe up to 5 HTTPS addresses to events of a game or a server: `server.offline`, `server.online` (top-100 servers of each game), `ranking.top_entered` and `anomaly.detected`. Every delivery is signed: `X-Serverscope-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` with the secret shown when the webhook is created. The Worker writes the events to the database, and the BackEnd picks them up once a minute, so the first attempt comes about 1–2 minutes after the event. Deliveries wait in a Redis queue. Any answer except 2xx within 5 seconds is retried after 1, 5, 30 and 120 minutes. A delivery can arrive twice, so skip a repeated `X-Serverscope-Delivery`. Private and local addresses are refused when the webhook is created and again before every request.
 
-**Response cache in Redis.** GET answers of the game and server routes are cached whole, with the request URL as the key. New data arrives every 15 minutes, and a collection ends about 2 minutes into its slot (at most 147 s on 10 Dec 2026). So every cached answer expires at minute 5 of the next slot (:05, :20, :35, :50), and stale data lives at most about 3 minutes after a collection. Limits are checked before the cache, so a cached answer still needs a valid key. Errors are not cached. The `X-Cache: HIT | MISS` header shows which one you got. Our first rough check was made on 10 Dec 2026 from a laptop over a VPN to the server, with 187 ms per round trip. The median for a 7-day online chart went from 1078 ms to 378 ms with the cache, and the cached answer matched the uncached one byte for byte.
+**Response cache in Redis.** GET answers of the game and server routes are cached whole, with the request URL as the key. New data arrives every 15 minutes, and a collection ends about 2 minutes into its slot (at most 147 s on 10 Dec 2026). So every cached answer expires at minute 5 of the next slot (:05, :20, :35, :50), and stale data lives at most about 3 minutes after a collection. Limits are checked before the cache, so a cached answer still needs a valid key. Errors are not cached. The `X-Cache: HIT | MISS` header shows which one you got. A first rough check was made on 10 Dec 2026 from a laptop over a VPN to the server, with 187 ms per round trip. The median for a 7-day online chart went from 1078 ms to 378 ms with the cache, and the cached answer matched the uncached one byte for byte.
 
 **Works without Redis.** If Redis is down, every request is served from the database, without limits and without cache. `CACHE_ENABLED=false` turns the cache off on purpose, for load tests with and without it.
 
@@ -86,7 +88,7 @@ Everyone behind one Wi-Fi address shares one `site` bucket, and a server page ta
 
 **Honest charts.** Online charts are read from the Worker's tiered tables: 15-minute points for 24 hours, hourly sums for longer periods. They include only finished intervals. If the game was collected and the server was not in the list, it counts as 0 players, because the Worker stores only servers that have players. If there was no collection, or no rating calculation that day, the value is `null`, not 0, so a gap in the data does not look like a dead server.
 
-**Server countries.** `country` is found by the server's IP address in a file that is loaded into memory on start, so there is no outside request. It is `null` for Steam relay addresses (`169.254.x.x`), which hide the real one. `region` is different: it is the code the server itself reports to Steam.
+**Server countries.** `country` is found by the server's IP address in a file that is loaded into memory on start, so there is no outside request. It is `null` for Steam relay addresses (`169.254.x.x`), which hide the real one. The `region` filter is the continent of that country. The `region` field of a server is different: it is the code the server itself reports to Steam.
 
 **Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. Text filters take up to 128 characters without null bytes. An unexpected failure is a 500 in the same shape: its cause goes to the log, not to the client. In search, `%`, `_` and `\` are matched literally.
 
@@ -124,6 +126,7 @@ A local run never migrates the database on its own. Migrations run on start only
 | `REDIS_HOST`, `REDIS_PORT` | no | `127.0.0.1`, `6379` | Redis for limits and cache |
 | `REDIS_PASSWORD` | no | — | Redis password |
 | `CACHE_ENABLED` | no | `true` | `false` turns the response cache off |
+| `RATE_LIMIT_EXEMPT_IPS` | no | — | addresses without IP limits, for load tests |
 | `JWT_SECRET` | yes | — | signs developer tokens; the app does not start without it |
 
 </details>
@@ -138,7 +141,7 @@ docker build -t serverscope-backend .
 docker run -d --env-file .env -p 3000:3000 serverscope-backend
 ```
 
-We work in `dev`. A push to `main` is a deploy: [GitHub Actions](.github/workflows/deploy.yml) builds the image and publishes it to GitHub Container Registry, and Watchtower installs it on our server.
+Development happens in `dev`. A push to `main` is a deploy: [GitHub Actions](.github/workflows/deploy.yml) builds the image and publishes it to GitHub Container Registry, and Watchtower installs it on the server.
 
 </details>
 
@@ -161,19 +164,14 @@ src/
   app.module.ts     config, TypeORM, modules
   games/            /games and /v1/games: list, history, maps, regions, fast growing servers
   series/           forecasts and anomaly flags of games and servers
-  servers/          /servers and /v1/servers: lists, maps, charts
+  servers/          /servers and /v1/servers: lists, filters, charts, insights
   developers/       /v1/auth and /v1/keys, API key, JWT and rate-limit guards
-  geo/              country of an IP address
+  geo/              country and continent of an IP address
+  health/           /health
   webhooks/         /v1/webhooks, delivery queue, signature
   common/           Redis cache, error filter, id validation
   migrations/       developers, api_keys and webhooks tables
 ```
-
-## Authors
-
-- **Valerii Yakushenko** ([@valeriiyakushenko](https://github.com/valeriiyakushenko)): architecture, BackEnd, Worker, database, infrastructure, rating, forecasting
-- **Sofiia Podopryhora** ([@sofiiapodopryhora](https://github.com/sofiiapodopryhora)): design, math models, rating, forecasting
-- **Yaroslav Olefirenko** ([@fineput](https://github.com/fineput)): website, public API
 
 ## License
 
