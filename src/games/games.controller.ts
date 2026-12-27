@@ -29,7 +29,7 @@ import {
   GameMapsResponseDto,
   GameRegionsResponseDto,
   GamesListResponseDto,
-  SiteGameDto,
+  GameDetailDto,
 } from './dto/game-response.dto';
 
 @ApiTags('Games')
@@ -59,9 +59,9 @@ export class GamesController {
   @Get(':appid')
   @ApiOperation({ summary: 'Get a single game by Steam App ID' })
   @ApiParam({ name: 'appid', description: 'Steam App ID', type: Number })
-  @ApiOkResponse({ type: SiteGameDto })
+  @ApiOkResponse({ type: GameDetailDto })
   @ApiNotFoundResponse({ description: 'Game not found' })
-  findOne(@Param('appid', ParseIdPipe) appid: number): Promise<SiteGameDto> {
+  findOne(@Param('appid', ParseIdPipe) appid: number): Promise<GameDetailDto> {
     return this.gamesService.findOne(appid);
   }
 

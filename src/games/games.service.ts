@@ -19,7 +19,7 @@ import {
   GameRegionDto,
   GameRegionsResponseDto,
   GamesListResponseDto,
-  SiteGameDto,
+  GameDetailDto,
 } from './dto/game-response.dto';
 import { escapeLike } from '../common/escape-like';
 import { historyStart } from '../farms/farms';
@@ -71,7 +71,7 @@ export class GamesService {
     return game;
   }
 
-  async findOne(appid: number): Promise<SiteGameDto> {
+  async findOne(appid: number): Promise<GameDetailDto> {
     const game = await this.findByAppid(appid);
     return { ...game, notCounted: await this.farmsService.findTotals(appid) };
   }

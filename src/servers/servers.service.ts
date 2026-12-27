@@ -29,8 +29,8 @@ import {
   ServerFiltersDto,
   ServerInsightsDto,
   ServerMapDto,
-  SiteServerDetailDto,
-  SiteServersListResponseDto,
+  ServerDetailDto,
+  ServersListResponseDto,
   ServerChartResponseDto,
   ServerRankChartResponseDto,
   ServerUptimeChartResponseDto,
@@ -139,7 +139,7 @@ export class ServersService {
     private readonly farmsService: FarmsService,
   ) {}
 
-  async findAll(query: QueryServersDto): Promise<SiteServersListResponseDto> {
+  async findAll(query: QueryServersDto): Promise<ServersListResponseDto> {
     const {
       appid,
       page = 1,
@@ -312,7 +312,7 @@ export class ServersService {
     return countFilters(appid, rows, regionOf, Date.now());
   }
 
-  async findOne(id: number): Promise<SiteServerDetailDto> {
+  async findOne(id: number): Promise<ServerDetailDto> {
     const server = await this.serverRepository
       .createQueryBuilder('server')
       .select([...SERVER_SELECT_FIELDS, 'server.createdAt'])

@@ -28,7 +28,6 @@ describe('games with farms', () => {
       servers: 9,
       notCounted: totals,
     });
-    expect(await service.findByAppid(730)).not.toHaveProperty('notCounted');
   });
 
   it('starts the maps at the first hour without farms, the regions as before', async () => {

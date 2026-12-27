@@ -33,12 +33,12 @@ export class GameDto {
   updated_at: Date | null;
 }
 
-export class SiteGameDto extends GameDto {
+export class GameDetailDto extends GameDto {
   @ApiProperty({
     type: NotCountedTotalsDto,
     nullable: true,
     description:
-      'Servers with unusual player numbers. They are already left out of servers and players. null = not checked in this game',
+      'Servers with unusual player numbers. They are already left out of servers and players. null = not checked in this game, or not left out yet',
   })
   notCounted: NotCountedTotalsDto | null;
 }

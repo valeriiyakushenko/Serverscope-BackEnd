@@ -39,12 +39,6 @@ import {
   ServerUptimeChartResponseDto,
 } from './dto/server-response.dto';
 
-// notCounted is a field of the website only; JSON leaves an undefined one out
-const withoutNotCounted = <T extends object>(server: T) => ({
-  ...server,
-  notCounted: undefined,
-});
-
 @ApiTags('v1/servers')
 @ApiSecurity('X-API-Key')
 @ApiUnauthorizedResponse({
@@ -60,11 +54,8 @@ export class DeveloperServersController {
   @Get()
   @ApiOperation({ summary: 'Get paginated list of game servers' })
   @ApiOkResponse({ type: ServersListResponseDto })
-  async findAll(
-    @Query() query: QueryServersDto,
-  ): Promise<ServersListResponseDto> {
-    const list = await this.serversService.findAll(query);
-    return { ...list, data: list.data.map(withoutNotCounted) };
+  findAll(@Query() query: QueryServersDto): Promise<ServersListResponseDto> {
+    return this.serversService.findAll(query);
   }
 
   @Get('maps')
@@ -90,10 +81,8 @@ export class DeveloperServersController {
   @ApiOperation({ summary: 'Get server details by ID' })
   @ApiOkResponse({ type: ServerDetailDto })
   @ApiNotFoundResponse({ description: 'Server not found' })
-  async findOne(
-    @Param('id', ParseIdPipe) id: number,
-  ): Promise<ServerDetailDto> {
-    return withoutNotCounted(await this.serversService.findOne(id));
+  findOne(@Param('id', ParseIdPipe) id: number): Promise<ServerDetailDto> {
+    return this.serversService.findOne(id);
   }
 
   @Get(':id/chart')
