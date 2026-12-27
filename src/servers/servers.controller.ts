@@ -26,14 +26,14 @@ import {
   ServerRankHistoryQueryDto,
 } from './dto/query-servers.dto';
 import {
-  ServersListResponseDto,
   ServerMapDto,
-  ServerDetailDto,
   ServerChartResponseDto,
   ServerFiltersDto,
   ServerInsightsDto,
   ServerRankChartResponseDto,
   ServerUptimeChartResponseDto,
+  ServerDetailDto,
+  ServersListResponseDto,
 } from './dto/server-response.dto';
 
 @ApiTags('Servers')

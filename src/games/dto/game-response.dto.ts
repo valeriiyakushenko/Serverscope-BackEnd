@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { NotCountedTotalsDto } from '../../farms/farms.dto';
 
 export class GameDto {
   @ApiProperty({ description: 'Internal primary key' })
@@ -32,6 +33,16 @@ export class GameDto {
   updated_at: Date | null;
 }
 
+export class GameDetailDto extends GameDto {
+  @ApiProperty({
+    type: NotCountedTotalsDto,
+    nullable: true,
+    description:
+      'Servers with unusual player numbers. They are already left out of servers and players. null = not checked in this game, or not left out yet',
+  })
+  notCounted: NotCountedTotalsDto | null;
+}
+
 export class GamesListResponseDto {
   @ApiProperty({ type: [GameDto] })
   data: GameDto[];
@@ -52,7 +63,7 @@ export class GameChartPointDto {
     type: Number,
     nullable: true,
     description:
-      'Average players of the hour; null = nothing was collected or the last hour is not processed yet',
+      'Average players of the hour; null = nothing was collected, the last hour is not processed yet, or (Counter-Strike 2 and Counter-Strike: Source) the hour is before 2026-11-18 08:00 UTC',
   })
   players: number | null;
   @ApiProperty({
@@ -95,7 +106,7 @@ export class GameMapsResponseDto {
     type: String,
     nullable: true,
     description:
-      'First hour with data: later than the period asks for while the history is short (it starts on 2026-12-16). null = no data',
+      'First hour with data: later than the period asks for while the history is short (it starts on 2026-12-16, for Counter-Strike 2 and Counter-Strike: Source later). null = no data',
   })
   from: string | null;
   @ApiProperty({ type: [GameMapDto] }) data: GameMapDto[];
@@ -161,7 +172,8 @@ export class GameRegionsResponseDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'First hour with data, as for maps. null = no data',
+    description:
+      'First hour with data: the history starts on 2026-12-16. null = no data',
   })
   from: string | null;
   @ApiProperty({ type: [GameRegionDto] }) data: GameRegionDto[];

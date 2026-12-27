@@ -1,9 +1,14 @@
 import { Repository } from 'typeorm';
 import { QueryServersDto } from './dto/query-servers.dto';
+import { FarmsService } from '../farms/farms.service';
 import { SeriesService } from '../series/series.service';
 import { ServerRanking } from './server-ranking.entity';
 import { Server } from './servers.entity';
 import { ServersService } from './servers.service';
+
+const findAddresses = jest.fn().mockResolvedValue([]);
+const findNotCounted = jest.fn().mockResolvedValue(null);
+const farms = { findAddresses, findNotCounted } as unknown as FarmsService;
 
 describe('server fields added to the row', () => {
   const rows = [
@@ -18,8 +23,8 @@ describe('server fields added to the row', () => {
     'select',
     'where',
     'andWhere',
-    'orderBy',
     'addOrderBy',
+    'setParameter',
     'skip',
     'take',
   ]) {
@@ -30,6 +35,7 @@ describe('server fields added to the row', () => {
     { createQueryBuilder: () => builder } as unknown as Repository<Server>,
     { query: rankingQuery } as unknown as Repository<ServerRanking>,
     {} as SeriesService,
+    farms,
   );
 
   it('country is in the list, null for a relay address', async () => {
@@ -82,8 +88,8 @@ describe('region and options in the list', () => {
     'addSelect',
     'where',
     'andWhere',
-    'orderBy',
     'addOrderBy',
+    'setParameter',
     'skip',
     'take',
   ]) {
@@ -93,6 +99,7 @@ describe('region and options in the list', () => {
     { createQueryBuilder: () => builder } as unknown as Repository<Server>,
     {} as Repository<ServerRanking>,
     {} as SeriesService,
+    farms,
   );
   const idsOf = async (query: Partial<QueryServersDto>) => {
     builder.andWhere.mockClear();
@@ -124,10 +131,121 @@ it('daily uptime is dated by the day it is for, not by the day of its calculatio
     { existsBy: () => Promise.resolve(true) } as unknown as Repository<Server>,
     { query } as unknown as Repository<ServerRanking>,
     {} as SeriesService,
+    farms,
   );
   const day = "s.day - INTERVAL '1 day' AS time";
   await service.findUptimeChart(1, { period: '7d' });
   expect(query).toHaveBeenLastCalledWith(expect.stringContaining(day), [1]);
   await service.findUptimeChart(1, { period: '24h' });
   expect(query).toHaveBeenLastCalledWith(expect.not.stringContaining(day), [1]);
+});
+
+describe('servers of farms', () => {
+  const FARM = '192.0.2.10';
+  const rows = [
+    { id: 1, ip: '192.0.2.1', rank: 7 },
+    { id: 2, ip: '192.0.2.2', rank: 0 }, // a copy of another server has no place, but it is counted
+    { id: 3, ip: FARM, rank: 3 }, // marked after the last rating
+  ];
+  const builder: Record<string, jest.Mock> = {
+    getManyAndCount: jest.fn().mockResolvedValue([rows, 3]),
+    getOne: jest.fn().mockResolvedValue({ ...rows[2], appid: 730 }),
+  };
+  for (const name of [
+    'select',
+    'where',
+    'andWhere',
+    'addOrderBy',
+    'setParameter',
+    'skip',
+    'take',
+  ]) {
+    builder[name] = jest.fn().mockReturnValue(builder);
+  }
+  const service = new ServersService(
+    { createQueryBuilder: () => builder } as unknown as Repository<Server>,
+    {
+      query: () => Promise.resolve([]),
+    } as unknown as Repository<ServerRanking>,
+    {} as SeriesService,
+    farms,
+  );
+  const sqlOf = async (query: Partial<QueryServersDto>) => {
+    builder.andWhere.mockClear();
+    builder.addOrderBy.mockClear();
+    await service.findAll({ appid: 730, ...query });
+    const first = (mock: jest.Mock) =>
+      (mock.mock.calls as [string][]).map(([sql]) => sql);
+    return {
+      hidden: first(builder.andWhere).includes('server.ip <> ALL(:farms)'),
+      order: first(builder.addOrderBy),
+    };
+  };
+  const last = 'CASE WHEN server.ip = ANY(:farms) THEN 1 ELSE 0 END';
+  const unranked = 'CASE WHEN server.rank = 0 THEN 1 ELSE 0 END';
+
+  beforeEach(() => findAddresses.mockResolvedValue([{ appid: 730, ip: FARM }]));
+  afterAll(() => findAddresses.mockResolvedValue([]));
+
+  it('are not listed without a search', async () => {
+    expect(await sqlOf({})).toEqual({
+      hidden: true,
+      order: [unranked, 'server.rank', 'server.id'],
+    });
+    expect((await sqlOf({ search: '' })).hidden).toBe(true);
+  });
+
+  it.each([{ search: 'mirage' }, { ip: FARM }])(
+    'come last in any order with %j',
+    async (query) => {
+      expect(await sqlOf(query)).toEqual({
+        hidden: false,
+        order: [last, unranked, 'server.rank', 'server.id'],
+      });
+      expect(await sqlOf({ ...query, sortBy: 'players' })).toEqual({
+        hidden: false,
+        order: [last, 'server.players', 'server.id'],
+      });
+    },
+  );
+
+  it('are marked and have no place, copies are not marked', async () => {
+    const { data } = await service.findAll({ appid: 730, search: 'a' });
+    expect(data).toMatchObject([
+      { id: 1, rank: 7, notCounted: false },
+      { id: 2, rank: 0, notCounted: false },
+      { id: 3, rank: 0, notCounted: true },
+    ]);
+  });
+
+  it('are not in the numbers of maps and filters', async () => {
+    const query = jest.fn().mockResolvedValue([]);
+    const counts = new ServersService(
+      { query } as unknown as Repository<Server>,
+      {} as Repository<ServerRanking>,
+      {} as SeriesService,
+      farms,
+    );
+    await counts.findMaps({ appid: 730 });
+    expect(query).toHaveBeenLastCalledWith(
+      expect.stringContaining('ip <> ALL($3::text[])'),
+      [730, 100, [FARM]],
+    );
+    await counts.findFilters({ appid: 730 });
+    expect(query).toHaveBeenLastCalledWith(
+      expect.stringContaining('ip <> ALL($2::text[])'),
+      [730, [FARM]],
+    );
+  });
+
+  it('say why on the page of the server', async () => {
+    const notCounted = { reason: 'text' };
+    findNotCounted.mockResolvedValueOnce(notCounted);
+    expect(await service.findOne(3)).toMatchObject({ rank: 0, notCounted });
+    expect(findNotCounted).toHaveBeenCalledWith(730, FARM);
+    expect(await service.findOne(3)).toMatchObject({
+      rank: 3,
+      notCounted: null,
+    });
+  });
 });

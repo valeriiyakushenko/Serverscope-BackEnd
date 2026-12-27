@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { Server } from '../servers.entity';
+import { ApiProperty, OmitType } from '@nestjs/swagger';
+import { NotCountedDto } from '../../farms/farms.dto';
 
 export class ServerMapDto {
   @ApiProperty() map: string;
@@ -134,7 +134,11 @@ export class ServerItemDto {
   country: string | null;
   @ApiProperty() maxPlayers: number;
   @ApiProperty() players: number;
-  @ApiProperty() rank: number;
+  @ApiProperty({
+    description:
+      'Place in the rating of the game. 0 = no place: too new, not seen for 2 days, a copy of another server, or unusual player numbers at its address',
+  })
+  rank: number;
   @ApiProperty({ type: [Number] }) hourlyOnline: number[];
   @ApiProperty() isOnline: boolean;
   @ApiProperty() version: string;
@@ -142,18 +146,30 @@ export class ServerItemDto {
   @ApiProperty() updatedAt: Date;
   @ApiProperty() popularity: number;
   @ApiProperty() stability: number;
+  @ApiProperty({
+    description:
+      'true = left out of the totals, charts and rating of the game for unusual player numbers at its address. ' +
+      'Such servers are listed only with search or ip, after all others',
+  })
+  notCounted: boolean;
 }
 
 export class ServersListResponseDto {
-  @ApiProperty({ type: [ServerItemDto] }) data: Partial<Server>[];
+  @ApiProperty({ type: [ServerItemDto] }) data: ServerItemDto[];
   @ApiProperty() total: number;
   @ApiProperty() page: number;
   @ApiProperty() limit: number;
   @ApiProperty() totalPages: number;
 }
 
-export class ServerDetailDto extends ServerItemDto {
+export class ServerDetailDto extends OmitType(ServerItemDto, ['notCounted']) {
   @ApiProperty() createdAt: Date;
+  @ApiProperty({
+    type: NotCountedDto,
+    nullable: true,
+    description: 'null = the server is counted',
+  })
+  notCounted: NotCountedDto | null;
 }
 
 export class ServerChartPointDto {

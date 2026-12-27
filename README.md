@@ -88,6 +88,8 @@ Everyone behind one Wi-Fi address shares one `site` bucket, and a server page ta
 
 **Honest charts.** Online charts are read from the Worker's tiered tables: 15-minute points for 24 hours, hourly sums for longer periods. They include only finished intervals. If the game was collected and the server was not in the list, it counts as 0 players, because the Worker stores only servers that have players. If there was no collection, or no rating calculation that day, the value is `null`, not 0, so a gap in the data does not look like a dead server.
 
+**Servers that are not counted.** Some addresses list servers with invented players. The Worker marks them for a week and leaves them out of the totals, charts and ratings. The API shows such servers only in a search by name or IP, after all others and with `rank` 0. A server page gives the reason, and a game gives the number of servers and players left out. An API that runs with an older Worker finds no marks and leaves nothing out. For Counter-Strike 2 and Counter-Strike: Source, the history starts on 18 November 2026, and the maps start at the first hour collected without these addresses.
+
 **Server countries.** `country` is found by the server's IP address in a file that is loaded into memory on start, so there is no outside request. It is `null` for Steam relay addresses (`169.254.x.x`), which hide the real one. The `region` filter is the continent of that country. The `region` field of a server is different: it is the code the server itself reports to Steam.
 
 **Predictable errors.** Every error has the same shape, `{ type, title, status, detail, instance }`, in the style of RFC 9457 problem details. Ids in the path must be integers from 1 to 2³¹−1, and anything else is a 400 instead of a database error. Text filters take up to 128 characters without null bytes. An unexpected failure is a 500 in the same shape: its cause goes to the log, not to the client. In search, `%`, `_` and `\` are matched literally.
@@ -150,6 +152,7 @@ Development happens in `dev`. A push to `main` is a deploy: [GitHub Actions](.gi
 
 - Game: `id, appid, name, image_link, players, servers, hourly_online[24], updated_at`
 - Server: `id, ip, queryPort, gamePort, name, appid, map, isSecure, isDedicated, os, region, country, maxPlayers, players, rank, hourlyOnline[24], isOnline, version, lastSeenAt, updatedAt, popularity, stability`
+- What is not counted: a single game has `notCounted: { servers, players, atLeast } | null`, a server in a list has `notCounted: boolean`, and a single server has `notCounted: { reason, since, lastSeenAt, until } | null`.
 - Lists: `{ data, total, page, limit }` (servers also return `totalPages`). Up to 100 items per page.
 - Fast growing servers: `{ calculatedAt, data: [{ place, id, name, ip, gamePort, averagePlayers, previousAveragePlayers }] }`. `data` is empty if no server of the game grows fast that day. `previousAveragePlayers` is 0 for a new server. For all games: `{ calculatedAt, games: [{ appid, name, data }] }`, only games whose `data` is not empty.
 - Charts: `{ points: [...] }` with `time` and the values of each point.
@@ -166,6 +169,7 @@ src/
   series/           forecasts and anomaly flags of games and servers
   servers/          /servers and /v1/servers: lists, filters, charts, insights
   developers/       /v1/auth and /v1/keys, API key, JWT and rate-limit guards
+  farms/            addresses that are not counted and the reasons
   geo/              country and continent of an IP address
   health/           /health
   webhooks/         /v1/webhooks, delivery queue, signature

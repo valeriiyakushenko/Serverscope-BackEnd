@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { escapeLike } from '../common/escape-like';
+import { FarmsService } from '../farms/farms.service';
 import { countryOf } from '../geo/country';
 import { regionOf } from '../geo/region';
 import { SeriesService } from '../series/series.service';
@@ -25,11 +26,11 @@ import {
   ServerRankHistoryQueryDto,
 } from './dto/query-servers.dto';
 import {
-  ServersListResponseDto,
   ServerFiltersDto,
   ServerInsightsDto,
   ServerMapDto,
   ServerDetailDto,
+  ServersListResponseDto,
   ServerChartResponseDto,
   ServerRankChartResponseDto,
   ServerUptimeChartResponseDto,
@@ -135,6 +136,7 @@ export class ServersService {
     @InjectRepository(ServerRanking)
     private readonly rankingRepository: Repository<ServerRanking>,
     private readonly seriesService: SeriesService,
+    private readonly farmsService: FarmsService,
   ) {}
 
   async findAll(query: QueryServersDto): Promise<ServersListResponseDto> {
@@ -169,6 +171,12 @@ export class ServersService {
       qb.andWhere('server.ip = :ip', { ip });
     }
 
+    // servers of farms are found only by name or IP, and stand after all others
+    const farms = await this.farmIps(appid);
+    if (!search && ip === undefined && farms.length > 0) {
+      qb.andWhere('server.ip <> ALL(:farms)', { farms });
+    }
+
     if (map !== undefined) {
       qb.andWhere('LOWER(server.map) = LOWER(:map)', { map });
     }
@@ -201,12 +209,17 @@ export class ServersService {
       qb.andWhere('server.id = ANY(:ids)', { ids });
     }
 
-    if (sortBy === 'rank') {
-      qb.orderBy('CASE WHEN server.rank = 0 THEN 1 ELSE 0 END', 'ASC');
-      qb.addOrderBy('server.rank', sortOrder.toUpperCase() as 'ASC' | 'DESC');
-    } else {
-      qb.orderBy(`server.${sortBy}`, sortOrder.toUpperCase() as 'ASC' | 'DESC');
+    if ((search || ip !== undefined) && farms.length > 0) {
+      qb.addOrderBy('CASE WHEN server.ip = ANY(:farms) THEN 1 ELSE 0 END');
+      qb.setParameter('farms', farms);
     }
+    if (sortBy === 'rank') {
+      qb.addOrderBy('CASE WHEN server.rank = 0 THEN 1 ELSE 0 END', 'ASC');
+    }
+    qb.addOrderBy(
+      `server.${sortBy}`,
+      sortOrder.toUpperCase() as 'ASC' | 'DESC',
+    );
     // unique tie-breaker: without it OFFSET pages repeat and skip rows among equal players/rank
     qb.addOrderBy('server.id', 'ASC');
 
@@ -217,12 +230,18 @@ export class ServersService {
     const serverIds = data.map((s) => s.id);
     const rankingStats = await this.getLatestRankingStats(serverIds);
 
-    const enriched = data.map((s) => ({
-      ...s,
-      country: countryOf(s.ip),
-      popularity: rankingStats.get(s.id)?.popularity ?? 0,
-      stability: rankingStats.get(s.id)?.stability ?? 0,
-    }));
+    const enriched = data.map((s) => {
+      const notCounted = farms.includes(s.ip);
+      return {
+        ...s,
+        // a place given before the address was marked lasts until the next rating
+        rank: notCounted ? 0 : s.rank,
+        country: countryOf(s.ip),
+        popularity: rankingStats.get(s.id)?.popularity ?? 0,
+        stability: rankingStats.get(s.id)?.stability ?? 0,
+        notCounted,
+      };
+    });
 
     return {
       data: enriched,
@@ -231,6 +250,11 @@ export class ServersService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  private async farmIps(appid: number): Promise<string[]> {
+    const farms = await this.farmsService.findAddresses(appid);
+    return farms.map((f) => f.ip);
   }
 
   private async getLatestRankingStats(
@@ -268,10 +292,11 @@ export class ServersService {
        FROM servers
        WHERE appid = $1
          AND last_seen_at >= NOW() - INTERVAL '${HIDE_AFTER}'
+         AND ip <> ALL($3::text[])
        GROUP BY map
        HAVING COUNT(*) >= $2
        ORDER BY "serverCount" DESC`,
-      [appid, minServers],
+      [appid, minServers, await this.farmIps(appid)],
     );
   }
 
@@ -281,8 +306,8 @@ export class ServersService {
     const rows = await this.serverRepository.query<FilterRow[]>(
       `SELECT ip, map, LOWER(map) AS "mapKey", gametype_raw AS gametype
        FROM servers
-       WHERE appid = $1 AND is_online`,
-      [appid],
+       WHERE appid = $1 AND is_online AND ip <> ALL($2::text[])`,
+      [appid, await this.farmIps(appid)],
     );
     return countFilters(appid, rows, regionOf, Date.now());
   }
@@ -298,14 +323,19 @@ export class ServersService {
       throw new NotFoundException(`Server with id ${id} not found`);
     }
 
-    const rankingStats = await this.getLatestRankingStats([id]);
+    const [rankingStats, notCounted] = await Promise.all([
+      this.getLatestRankingStats([id]),
+      this.farmsService.findNotCounted(server.appid, server.ip),
+    ]);
     const stats = rankingStats.get(id);
 
     return {
-      ...(server as unknown as ServerDetailDto),
+      ...server,
+      rank: notCounted ? 0 : server.rank, // as in the list
       country: countryOf(server.ip),
       popularity: stats?.popularity ?? 0,
       stability: stats?.stability ?? 0,
+      notCounted,
     };
   }
 
