@@ -125,13 +125,30 @@ describe('reading the marks', () => {
     expect(await service.findNotCounted(730, IP)).toBeNull();
   });
 
-  it('limits the maps only from the hour without farms, and only in games with farms', async () => {
-    const start = new Date('2026-12-28T10:00:00Z');
-    query.mockResolvedValueOnce([{ start }]).mockResolvedValueOnce([]);
-    expect(await service.findMapsStart(730)).toBe(start);
-    expect(await service.findMapsStart(240)).toBeNull();
-    query.mockClear();
-    expect(await service.findMapsStart(440)).toBeNull();
-    expect(query).not.toHaveBeenCalled();
+  describe('the first hour of the maps', () => {
+    const at = (hour: string) => new Date(`2026-12-28T${hour}:00:00Z`);
+    const excluded = { name: 'farms_excluded', time: at('10') };
+    const history = (hour: string) => ({
+      name: 'farms_history_end',
+      time: at(hour),
+    });
+
+    it.each([
+      ['no limit before farms are left out', [], null],
+      ['farms left out, the past not cleaned', [excluded], at('10')],
+      ['the past cleaned later', [history('15'), excluded], at('16')],
+      ['cleaned in the same hour', [excluded, history('10')], at('11')],
+      ['cleaned up to an earlier hour', [excluded, history('08')], at('10')],
+      ['only the past is cleaned', [history('15')], null],
+    ])('%s', async (_, rows, start) => {
+      query.mockResolvedValue(rows);
+      expect(await service.findMapsStart(730)).toEqual(start);
+      expect(await service.findMapsStart(240)).toEqual(start);
+    });
+
+    it('is not even read for a game without farms', async () => {
+      expect(await service.findMapsStart(440)).toBeNull();
+      expect(query).not.toHaveBeenCalled();
+    });
   });
 });

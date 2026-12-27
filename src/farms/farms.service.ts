@@ -4,6 +4,7 @@ import { NotCountedTotalsDto } from './farms.dto';
 import { FarmMark, hasFarms, NotCounted, notCountedOf } from './farms';
 
 const UNDEFINED_TABLE = '42P01';
+const HOUR_MS = 3_600_000;
 
 // Reads what the Worker knows about farms. An older Worker has no such tables and columns: then nothing is left out
 @Injectable()
@@ -60,13 +61,22 @@ export class FarmsService {
     return rows[0] ?? null;
   }
 
-  /** The first hour whose maps were collected without farms; null = no such limit */
+  /**
+   * The first hour whose maps were collected without farms; null = no such limit.
+   * Until the past was cleaned, the Worker did not know the older marks. That was done during the hour that starts at
+   * farms_history_end, so the maps of this hour are still mixed and the next one is the first clean one
+   */
   async findMapsStart(appid: number): Promise<Date | null> {
     if (!hasFarms(appid)) return null;
-    const rows = await this.dataSource.query<{ start: Date }[]>(
-      `SELECT done_until AS start FROM storage_state WHERE name = 'farms_excluded'`,
+    const rows = await this.dataSource.query<{ name: string; time: Date }[]>(
+      `SELECT name, done_until AS time FROM storage_state
+       WHERE name IN ('farms_excluded', 'farms_history_end')`,
     );
-    return rows[0]?.start ?? null;
+    const timeOf = (name: string) => rows.find((r) => r.name === name)?.time;
+    const excluded = timeOf('farms_excluded');
+    const history = timeOf('farms_history_end');
+    if (!excluded || !history) return excluded ?? null;
+    return new Date(Math.max(excluded.getTime(), history.getTime() + HOUR_MS));
   }
 
   private async readMarks<T>(sql: string, params: unknown[]): Promise<T[]> {
