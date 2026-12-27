@@ -19,8 +19,11 @@ import {
   GameRegionDto,
   GameRegionsResponseDto,
   GamesListResponseDto,
+  SiteGameDto,
 } from './dto/game-response.dto';
 import { escapeLike } from '../common/escape-like';
+import { historyStart } from '../farms/farms';
+import { FarmsService } from '../farms/farms.service';
 import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { SeriesService } from '../series/series.service';
 
@@ -32,6 +35,7 @@ export class GamesService {
     @InjectRepository(Game)
     private readonly gameRepository: Repository<Game>,
     private readonly seriesService: SeriesService,
+    private readonly farmsService: FarmsService,
   ) {}
 
   async findAll(query: QueryGamesDto): Promise<GamesListResponseDto> {
@@ -67,6 +71,11 @@ export class GamesService {
     return game;
   }
 
+  async findOne(appid: number): Promise<SiteGameDto> {
+    const game = await this.findByAppid(appid);
+    return { ...game, notCounted: await this.farmsService.findTotals(appid) };
+  }
+
   async findForecast(appid: number): Promise<ForecastResponseDto> {
     await this.findByAppid(appid);
     return this.seriesService.findForecast('game', appid);
@@ -94,8 +103,9 @@ export class GamesService {
          INTERVAL '1 hour'
        ) AS slot
        LEFT JOIN game_hourly g ON g.hour = slot AND g.appid = $1
+         AND ($3::timestamptz IS NULL OR g.hour >= $3)
        ORDER BY slot`,
-      [appid, PERIOD_HOURS[query.period]],
+      [appid, PERIOD_HOURS[query.period], historyStart(appid)],
     );
     return { points };
   }
@@ -153,7 +163,22 @@ export class GamesService {
        ORDER BY g.players DESC, g.appid`,
       [day, appid ?? null],
     );
-    return { calculatedAt: day.toISOString(), games };
+
+    // an address marked after the calculation leaves the list at once
+    const farms = new Set(
+      (await this.farmsService.findAddresses(appid)).map(
+        (f) => `${f.appid} ${f.ip}`,
+      ),
+    );
+    return {
+      calculatedAt: day.toISOString(),
+      games: games
+        .map((game) => ({
+          ...game,
+          data: game.data.filter((s) => !farms.has(`${game.appid} ${s.ip}`)),
+        }))
+        .filter((game) => game.data.length > 0),
+    };
   }
 
   // Averages over the whole hours of the period. A map or region missing from a collection had 0 players then,
@@ -165,8 +190,11 @@ export class GamesService {
     limit: number | null,
   ): Promise<{ from: string | null; data: T[] }> {
     await this.findByAppid(appid);
+    // the past maps cannot be cleaned of farms, the past regions are. GREATEST skips a null
+    const start =
+      place === 'map' ? await this.farmsService.findMapsStart(appid) : null;
     const window = `appid = $1
-      AND hour >= DATE_TRUNC('hour', NOW()) - $2 * INTERVAL '1 hour'
+      AND hour >= GREATEST(DATE_TRUNC('hour', NOW()) - $2 * INTERVAL '1 hour', $3::timestamptz)
       AND hour < DATE_TRUNC('hour', NOW())`;
     const hours = PERIOD_HOURS[period];
 
@@ -178,22 +206,23 @@ export class GamesService {
          SELECT hour, MAX(samples) AS samples FROM region_hourly
          WHERE ${window} GROUP BY hour
        ) hours`,
-      [appid, hours],
+      [appid, hours, start],
     );
     if (!from) return { from: null, data: [] };
 
     const data = await this.gameRepository.query<T[]>(
       `SELECT
          ${place},
-         ROUND(SUM(players_sum)::numeric / $3, 1)::float AS players,
-         ROUND(SUM(servers_sum)::numeric / $3, 1)::float AS servers,
+         ROUND(SUM(players_sum)::numeric / $4, 1)::float AS players,
+         ROUND(SUM(servers_sum)::numeric / $4, 1)::float AS servers,
          MAX(players_max) AS "peakPlayers"
        FROM ${place}_hourly
        WHERE ${window}
        GROUP BY ${place}
+       HAVING SUM(servers_sum) > 0 -- a place where only farms were seen
        ORDER BY SUM(players_sum) DESC, ${place}
-       LIMIT $4`,
-      [appid, hours, collections, limit],
+       LIMIT $5`,
+      [appid, hours, start, collections, limit],
     );
     return { from: from.toISOString(), data };
   }

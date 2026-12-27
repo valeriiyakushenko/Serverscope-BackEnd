@@ -26,14 +26,14 @@ import {
   ServerRankHistoryQueryDto,
 } from './dto/query-servers.dto';
 import {
-  ServersListResponseDto,
   ServerMapDto,
-  ServerDetailDto,
   ServerChartResponseDto,
   ServerFiltersDto,
   ServerInsightsDto,
   ServerRankChartResponseDto,
   ServerUptimeChartResponseDto,
+  SiteServerDetailDto,
+  SiteServersListResponseDto,
 } from './dto/server-response.dto';
 
 @ApiTags('Servers')
@@ -45,8 +45,10 @@ export class ServersController {
 
   @Get()
   @ApiOperation({ summary: 'Get paginated list of servers' })
-  @ApiOkResponse({ type: ServersListResponseDto })
-  findAll(@Query() query: QueryServersDto): Promise<ServersListResponseDto> {
+  @ApiOkResponse({ type: SiteServersListResponseDto })
+  findAll(
+    @Query() query: QueryServersDto,
+  ): Promise<SiteServersListResponseDto> {
     return this.serversService.findAll(query);
   }
 
@@ -71,8 +73,8 @@ export class ServersController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get server by id' })
-  @ApiOkResponse({ type: ServerDetailDto })
-  findOne(@Param('id', ParseIdPipe) id: number): Promise<ServerDetailDto> {
+  @ApiOkResponse({ type: SiteServerDetailDto })
+  findOne(@Param('id', ParseIdPipe) id: number): Promise<SiteServerDetailDto> {
     return this.serversService.findOne(id);
   }
 

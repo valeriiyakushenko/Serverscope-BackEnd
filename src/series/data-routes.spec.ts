@@ -20,7 +20,10 @@ import { ServersService } from '../servers/servers.service';
 
 describe('data routes', () => {
   let app: INestApplication<HttpServer>;
+  const site = { id: 5, notCounted: null };
   const games = {
+    findOne: jest.fn().mockResolvedValue(site),
+    findByAppid: jest.fn().mockResolvedValue({ id: 5 }),
     findAll: jest.fn().mockResolvedValue({ data: [] }),
     findForecast: jest.fn().mockResolvedValue({ madeAt: null, points: [] }),
     findFlags: jest.fn().mockRejectedValue(new NotFoundException()),
@@ -35,7 +38,8 @@ describe('data routes', () => {
     findRegions: jest.fn().mockResolvedValue({ from: null, data: [] }),
   };
   const servers = {
-    findAll: jest.fn().mockResolvedValue({ data: [] }),
+    findOne: jest.fn().mockResolvedValue(site),
+    findAll: jest.fn().mockResolvedValue({ data: [site], total: 1 }),
     findInsights: jest.fn().mockResolvedValue({ details: [] }),
     findFilters: jest
       .fn()
@@ -113,6 +117,16 @@ describe('data routes', () => {
       await get(url, 'key').expect(200);
     },
   );
+
+  it('shows what is not counted to the site only', async () => {
+    await get('/games/730').expect(200, site);
+    await get('/v1/games/730', 'key').expect(200, { id: 5 });
+    await get('/servers/5').expect(200, site);
+    await get('/v1/servers/5', 'key').expect(200, { id: 5 });
+    const list = '/servers?appid=730&search=a';
+    await get(list).expect(200, { data: [site], total: 1 });
+    await get(`/v1${list}`, 'key').expect(200, { data: [{ id: 5 }], total: 1 });
+  });
 
   it.each([
     ['maps', games.findMaps],
