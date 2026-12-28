@@ -14,6 +14,7 @@ import { Webhook } from './webhooks/webhook.entity';
 import { UsersModule } from './users/users.module';
 import { UserSession } from './users/user-session.entity';
 import { UserToken } from './users/user-token.entity';
+import { UserFavorite } from './users/user-favorite.entity';
 import { User } from './users/user.entity';
 import { HealthController } from './health/health.controller';
 import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-CreateDeveloperTables';
@@ -21,6 +22,7 @@ import { CreateWebhooks1797379200000 } from './migrations/1797379200000-CreateWe
 import { RequireKeyDeveloper1797420783000 } from './migrations/1797420783000-RequireKeyDeveloper';
 import { UniqueKeyHash1797935563000 } from './migrations/1797935563000-UniqueKeyHash';
 import { CreateUsers1798416034000 } from './migrations/1798416034000-CreateUsers';
+import { CreateUserFavorites1798417476000 } from './migrations/1798417476000-CreateUserFavorites';
 
 @Module({
   imports: [
@@ -47,6 +49,7 @@ import { CreateUsers1798416034000 } from './migrations/1798416034000-CreateUsers
           User,
           UserSession,
           UserToken,
+          UserFavorite,
         ],
         synchronize: false,
         // the production image has no ts-node, so it applies pending migrations on start;
@@ -57,6 +60,7 @@ import { CreateUsers1798416034000 } from './migrations/1798416034000-CreateUsers
           RequireKeyDeveloper1797420783000,
           UniqueKeyHash1797935563000,
           CreateUsers1798416034000,
+          CreateUserFavorites1798417476000,
         ],
         migrationsRun: process.env.NODE_ENV === 'production',
       }),

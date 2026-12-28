@@ -59,6 +59,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `POST`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id` | subscribe a URL to events, with an API key |
 | `POST /auth/register`, `/confirm`, `/resend`, `/login`, `/logout`, `/forgot`, `/reset` | website only: account of a visitor, session cookie for 30 days |
 | `GET`, `DELETE /me`, `POST /me/password` | website only: the visitor who is logged in |
+| `GET /me/favorites`, `PUT`, `DELETE /me/favorites/:serverId` | website only: favorite servers of the visitor, up to 100 |
 | `GET /health` | state of the database and Redis, no key needed |
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
@@ -179,7 +180,7 @@ src/
   farms/            addresses that are not counted and the reasons
   geo/              country and continent of an IP address
   health/           /health
-  users/            /auth and /me: website accounts, sessions, letters
+  users/            /auth and /me: website accounts, sessions, letters, favorite servers
   webhooks/         /v1/webhooks, delivery queue, signature
   common/           Redis cache, error filter, id validation
   migrations/       tables of developers, API keys, webhooks and website accounts

@@ -16,5 +16,6 @@ import { DevelopersModule } from '../developers/developers.module';
   ],
   controllers: [ServersController, DeveloperServersController],
   providers: [ServersService, SeriesService, FarmsService],
+  exports: [ServersService],
 })
 export class ServersModule {}
