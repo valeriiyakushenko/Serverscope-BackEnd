@@ -19,6 +19,7 @@ import { RateLimitGuard } from '../developers/guards/rate-limit.guard';
 import { FlagsResponseDto, ForecastResponseDto } from '../series/series.dto';
 import { GamesService } from './games.service';
 import {
+  GameChartQueryDto,
   GameMapsQueryDto,
   GameRegionsQueryDto,
   QueryGamesDto,
@@ -26,6 +27,7 @@ import {
 import {
   FastGrowingGamesResponseDto,
   FastGrowingResponseDto,
+  GameChartResponseDto,
   GameMapsResponseDto,
   GameRegionsResponseDto,
   GamesListResponseDto,
@@ -63,6 +65,17 @@ export class GamesController {
   @ApiNotFoundResponse({ description: 'Game not found' })
   findOne(@Param('appid', ParseIdPipe) appid: number): Promise<GameDetailDto> {
     return this.gamesService.findOne(appid);
+  }
+
+  @Get(':appid/chart')
+  @ApiOperation({ summary: 'Get hourly online history of a game' })
+  @ApiOkResponse({ type: GameChartResponseDto })
+  @ApiNotFoundResponse({ description: 'Game not found' })
+  findChart(
+    @Param('appid', ParseIdPipe) appid: number,
+    @Query() query: GameChartQueryDto,
+  ): Promise<GameChartResponseDto> {
+    return this.gamesService.findChart(appid, query);
   }
 
   @Get(':appid/maps')
