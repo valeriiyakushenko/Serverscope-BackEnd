@@ -238,6 +238,45 @@ describe('servers of farms', () => {
     );
   });
 
+  it('servers by ids: online ones by place, then offline ones, a farm only in its own game', async () => {
+    const row = (id: number, rank: number, isOnline: boolean, more = {}) => ({
+      ...{ id, rank, isOnline, ip: '192.0.2.1', appid: 730 },
+      ...more,
+    });
+    const where = jest.fn().mockReturnThis();
+    const byIds = new ServersService(
+      {
+        createQueryBuilder: () => ({
+          select: jest.fn().mockReturnThis(),
+          where,
+          getMany: () =>
+            Promise.resolve([
+              row(1, 2, false),
+              row(2, 0, false),
+              row(3, 0, true),
+              row(4, 9, true),
+              row(5, 1, true, { ip: FARM }),
+              row(6, 5, true, { ip: FARM, appid: 440 }),
+              row(7, 0, true),
+            ]),
+        }),
+      } as unknown as Repository<Server>,
+      {
+        query: () => Promise.resolve([]),
+      } as unknown as Repository<ServerRanking>,
+      {} as SeriesService,
+      farms,
+    );
+    const items = await byIds.findByIds([1, 2]);
+    expect(items.map((s) => s.id)).toEqual([6, 4, 3, 5, 7, 1, 2]);
+    expect(items[3]).toMatchObject({ id: 5, rank: 0, notCounted: true });
+    expect(items[0]).toMatchObject({ rank: 5, notCounted: false });
+    // nothing else limits the rows: no age, no farms
+    expect(where.mock.calls).toEqual([
+      ['server.id = ANY(:ids)', { ids: [1, 2] }],
+    ]);
+  });
+
   it('say why on the page of the server', async () => {
     const notCounted = { reason: 'text' };
     findNotCounted.mockResolvedValueOnce(notCounted);

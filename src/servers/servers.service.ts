@@ -30,6 +30,7 @@ import {
   ServerInsightsDto,
   ServerMapDto,
   ServerDetailDto,
+  ServerItemDto,
   ServersListResponseDto,
   ServerChartResponseDto,
   ServerRankChartResponseDto,
@@ -227,11 +228,45 @@ export class ServersService {
 
     const [data, total] = await qb.getManyAndCount();
 
-    const serverIds = data.map((s) => s.id);
-    const rankingStats = await this.getLatestRankingStats(serverIds);
+    return {
+      data: await this.toItems(data, (s) => farms.includes(s.ip)),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
 
-    const enriched = data.map((s) => {
-      const notCounted = farms.includes(s.ip);
+  // All of them, also those that findAll hides. Online ones first by place, then offline ones; no place is last
+  async findByIds(ids: number[]): Promise<ServerItemDto[]> {
+    const [servers, farms] = await Promise.all([
+      this.serverRepository
+        .createQueryBuilder('server')
+        .select(SERVER_SELECT_FIELDS)
+        .where('server.id = ANY(:ids)', { ids })
+        .getMany(),
+      this.farmsService.findAddresses(),
+    ]);
+    const items = await this.toItems(servers, (s) =>
+      farms.some((f) => f.appid === s.appid && f.ip === s.ip),
+    );
+    return items.sort(
+      (a, b) =>
+        Number(b.isOnline) - Number(a.isOnline) ||
+        (a.rank || Infinity) - (b.rank || Infinity) ||
+        a.id - b.id,
+    );
+  }
+
+  private async toItems(
+    servers: Server[],
+    isFarm: (server: Server) => boolean,
+  ): Promise<ServerItemDto[]> {
+    const rankingStats = await this.getLatestRankingStats(
+      servers.map((s) => s.id),
+    );
+    return servers.map((s) => {
+      const notCounted = isFarm(s);
       return {
         ...s,
         // a place given before the address was marked lasts until the next rating
@@ -242,14 +277,6 @@ export class ServersService {
         notCounted,
       };
     });
-
-    return {
-      data: enriched,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
   }
 
   private async farmIps(appid: number): Promise<string[]> {
