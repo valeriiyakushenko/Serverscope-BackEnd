@@ -31,7 +31,7 @@ flowchart LR
     class api current
 ```
 
-The Worker is the only part that calls Steam and writes collected data. The BackEnd only reads those tables. It writes only to its own tables: developer accounts, API keys and webhooks. The website talks only to the BackEnd.
+The Worker is the only part that calls Steam and writes collected data. The BackEnd only reads those tables. It writes only to its own tables: developer accounts, API keys, webhooks and website accounts. The website talks only to the BackEnd.
 
 ## What it does
 
@@ -57,9 +57,13 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `POST /v1/auth/register`, `/login` | developer account, JWT for 7 days |
 | `POST`, `GET /v1/keys`, `DELETE /v1/keys/:id` | issue, list and revoke API keys |
 | `POST`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id` | subscribe a URL to events, with an API key |
+| `POST /auth/register`, `/confirm`, `/resend`, `/login`, `/logout`, `/forgot`, `/reset` | website only: account of a visitor, session cookie for 30 days |
+| `GET`, `DELETE /me`, `POST /me/password` | website only: the visitor who is logged in |
 | `GET /health` | state of the database and Redis, no key needed |
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
+
+**Website accounts.** They are separate from developer accounts. A visitor signs up with an email and a password and can log in after opening the link from a letter. The session is an `HttpOnly`, `SameSite=Lax` cookie. The database stores only SHA-256 hashes of session and letter codes. Links work once: 24 hours to confirm an email, 1 hour to set a new password, which also closes other sessions. Sign-up, "send again" and "forgot password" answer the same whether the address has an account or not, and one address gets at most 3 letters per hour. An account whose email is not confirmed is deleted by the first sign-up after 7 days. Requests that change something are accepted only with the `Origin` of the website.
 
 **Rate limiting.** It is a token bucket in Redis. One Lua script reads, refills and spends the bucket atomically, so parallel requests cannot overspend it. Every answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. A request over the limit gets `429` with `Retry-After`.
 
@@ -68,7 +72,8 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | key, `free` | 600 | 20 per second | `/v1/servers…`, `/v1/games…` and `/v1/webhooks` (every new key is `free`) |
 | key, `pro` / `enterprise` | 1500 / 3000 | 50 / 100 per second | defined, not issued yet |
 | IP, `site` | 300 | 10 per second | website routes, `/health` and `/v1/keys` |
-| IP, `auth` | 5 | 5 per minute | register and login, against password guessing |
+| IP, `auth` | 5 | 5 per minute | register and login of developers, and account routes with a password or a code, against password guessing |
+| IP, `letter` | 10 | 1 per hour | `/auth/register`, `/resend` and `/forgot`: they send an email |
 
 All keys of one developer share one bucket, so switching keys does not raise the limit. A developer can have up to 5 active keys; the sixth gets `409` until one is revoked.
 
@@ -111,7 +116,7 @@ npm run start:dev             # http://localhost:3000, Swagger at /api/docs
 |---|---|
 | `npm run start:dev` | start with watch mode |
 | `npm run build`, `npm run start:prod` | build to `dist/` and run it |
-| `npm test` | tests of the rate limiter, the cache, the webhooks, CORS, errors and the health check (Jest) |
+| `npm test` | tests of the rate limiter, the cache, the webhooks, the accounts, CORS, errors and the health check (Jest) |
 | `npm run lint` | ESLint with Prettier |
 | `npm run migration:run` | apply this service's migrations |
 
@@ -130,6 +135,8 @@ A local run never migrates the database on its own. Migrations run on start only
 | `CACHE_ENABLED` | no | `true` | `false` turns the response cache off |
 | `RATE_LIMIT_EXEMPT_IPS` | no | — | addresses without IP limits, for load tests |
 | `JWT_SECRET` | yes | — | signs developer tokens; the app does not start without it |
+| `SITE_URL` | for accounts | `http://localhost:5173` | the website's address: links in letters and the allowed `Origin` |
+| `RESEND_API_KEY`, `MAIL_FROM` | for accounts | — | letters through [Resend](https://resend.com). Without them a local run prints letters to the console, and production answers `503` to sign-up |
 
 </details>
 
@@ -172,9 +179,10 @@ src/
   farms/            addresses that are not counted and the reasons
   geo/              country and continent of an IP address
   health/           /health
+  users/            /auth and /me: website accounts, sessions, letters
   webhooks/         /v1/webhooks, delivery queue, signature
   common/           Redis cache, error filter, id validation
-  migrations/       developers, api_keys and webhooks tables
+  migrations/       tables of developers, API keys, webhooks and website accounts
 ```
 
 ## License
