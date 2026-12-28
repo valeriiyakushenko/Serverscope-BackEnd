@@ -11,11 +11,16 @@ import { ApiKey } from './developers/api-key.entity';
 import { Developer } from './developers/developer.entity';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { Webhook } from './webhooks/webhook.entity';
+import { UsersModule } from './users/users.module';
+import { UserSession } from './users/user-session.entity';
+import { UserToken } from './users/user-token.entity';
+import { User } from './users/user.entity';
 import { HealthController } from './health/health.controller';
 import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-CreateDeveloperTables';
 import { CreateWebhooks1797379200000 } from './migrations/1797379200000-CreateWebhooks';
 import { RequireKeyDeveloper1797420783000 } from './migrations/1797420783000-RequireKeyDeveloper';
 import { UniqueKeyHash1797935563000 } from './migrations/1797935563000-UniqueKeyHash';
+import { CreateUsers1798416034000 } from './migrations/1798416034000-CreateUsers';
 
 @Module({
   imports: [
@@ -32,7 +37,17 @@ import { UniqueKeyHash1797935563000 } from './migrations/1797935563000-UniqueKey
         username: config.get<string>('DB_USERNAME'),
         password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_NAME'),
-        entities: [Game, Server, ServerRanking, Developer, ApiKey, Webhook],
+        entities: [
+          Game,
+          Server,
+          ServerRanking,
+          Developer,
+          ApiKey,
+          Webhook,
+          User,
+          UserSession,
+          UserToken,
+        ],
         synchronize: false,
         // the production image has no ts-node, so it applies pending migrations on start;
         // a local run (no NODE_ENV=production) never migrates the shared live database
@@ -41,6 +56,7 @@ import { UniqueKeyHash1797935563000 } from './migrations/1797935563000-UniqueKey
           CreateWebhooks1797379200000,
           RequireKeyDeveloper1797420783000,
           UniqueKeyHash1797935563000,
+          CreateUsers1798416034000,
         ],
         migrationsRun: process.env.NODE_ENV === 'production',
       }),
@@ -49,6 +65,7 @@ import { UniqueKeyHash1797935563000 } from './migrations/1797935563000-UniqueKey
     ServersModule,
     DevelopersModule,
     WebhooksModule,
+    UsersModule,
   ],
   controllers: [HealthController],
 })

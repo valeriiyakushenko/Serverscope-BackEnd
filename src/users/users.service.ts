@@ -1,0 +1,281 @@
+import {
+  ForbiddenException,
+  GoneException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as argon2 from 'argon2';
+import { createHash, randomBytes } from 'crypto';
+import {
+  DataSource,
+  EntityManager,
+  IsNull,
+  LessThan,
+  MoreThan,
+  Not,
+} from 'typeorm';
+import { MailService } from './mail.service';
+import { LetterPurpose, UserToken } from './user-token.entity';
+import { UserSession } from './user-session.entity';
+import { User } from './user.entity';
+
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+export const SESSION_MS = 30 * DAY_MS;
+const LETTER_MS: Record<LetterPurpose, number> = {
+  confirm: DAY_MS,
+  reset: HOUR_MS,
+};
+const LETTERS_PER_HOUR = 3;
+
+interface Letter {
+  purpose: LetterPurpose;
+  code: string;
+}
+
+const newCode = () => randomBytes(32).toString('base64url');
+const sha256 = (code: string) =>
+  createHash('sha256').update(code).digest('hex');
+const fromNow = (ms: number) => new Date(Date.now() + ms);
+const normalize = (email: string) => email.toLowerCase().trim();
+
+@Injectable()
+export class UsersService {
+  // Checked when there is no such user, so that the time of the answer does not tell it
+  private readonly nobodysHash = argon2.hash(randomBytes(32));
+
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly mail: MailService,
+  ) {}
+
+  async register(email: string, password: string): Promise<void> {
+    const password_hash = await argon2.hash(password);
+    await this.sendLetter(email, async (manager, address) => {
+      // two sign-ups at once must not fail on the unique email
+      await manager.upsert(User, { email: address }, ['email']);
+      const user = await this.lockUser(manager, address);
+      if (!user) return null;
+      // The password of a taken address never changes here, even before it is confirmed:
+      // otherwise a stranger could set his own password just before the owner confirms.
+      const isNew = !user.password_hash && !user.email_confirmed_at;
+      if (isNew) await manager.update(User, user.id, { password_hash });
+      return this.createLetter(manager, user.id, isNew ? 'confirm' : 'reset');
+    });
+  }
+
+  async resend(email: string): Promise<void> {
+    await this.sendLetter(email, async (manager, address) => {
+      const user = await this.lockUser(manager, address);
+      if (!user || user.email_confirmed_at) return null;
+      return this.createLetter(manager, user.id, 'confirm');
+    });
+  }
+
+  async forgot(email: string): Promise<void> {
+    await this.sendLetter(email, async (manager, address) => {
+      const user = await this.lockUser(manager, address);
+      return user && this.createLetter(manager, user.id, 'reset');
+    });
+  }
+
+  async confirm(code: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      await this.confirmEmail(
+        manager,
+        await this.useCode(manager, code, 'confirm'),
+      );
+    });
+  }
+
+  async reset(code: string, password: string): Promise<void> {
+    const password_hash = await argon2.hash(password);
+    await this.dataSource.transaction(async (manager) => {
+      const userId = await this.useCode(manager, code, 'reset');
+      await this.confirmEmail(manager, userId); // the letter has reached its owner
+      await this.setPassword(manager, userId, password_hash);
+    });
+  }
+
+  // Returns the code of the new session
+  async login(
+    email: string,
+    password: string,
+  ): Promise<{ user: User; code: string }> {
+    const manager = this.dataSource.manager;
+    const user = await manager.findOneBy(User, { email: normalize(email) });
+    const isValid = await argon2.verify(
+      user?.password_hash ?? (await this.nobodysHash),
+      password,
+    );
+    if (!user || !isValid) {
+      throw new UnauthorizedException('Wrong email or password');
+    }
+    if (!user.email_confirmed_at) {
+      throw new ForbiddenException('Email is not confirmed');
+    }
+
+    await manager.delete(UserSession, {
+      user_id: user.id,
+      expires_at: LessThan(new Date()),
+    });
+    const code = newCode();
+    await manager.insert(UserSession, {
+      token_hash: sha256(code),
+      user_id: user.id,
+      expires_at: fromNow(SESSION_MS),
+    });
+    return { user, code };
+  }
+
+  async logout(code: string): Promise<void> {
+    await this.dataSource.manager.delete(UserSession, {
+      token_hash: sha256(code),
+    });
+  }
+
+  // extended: the session was prolonged, so its cookie must be sent again
+  async findSession(
+    code: string,
+  ): Promise<{ user: User; extended: boolean } | null> {
+    const manager = this.dataSource.manager;
+    const session = await manager.findOne(UserSession, {
+      where: { token_hash: sha256(code), expires_at: MoreThan(new Date()) },
+      relations: { user: true },
+    });
+    if (!session) return null;
+    // once a day is enough: not every request has to write
+    const extended = session.expires_at < fromNow(SESSION_MS - DAY_MS);
+    if (extended) {
+      await manager.update(
+        UserSession,
+        { token_hash: session.token_hash },
+        { expires_at: fromNow(SESSION_MS) },
+      );
+    }
+    return { user: session.user, extended };
+  }
+
+  async changePassword(
+    user: User,
+    sessionCode: string,
+    currentPassword: string,
+    password: string,
+  ): Promise<void> {
+    await this.checkPassword(user, currentPassword);
+    const password_hash = await argon2.hash(password);
+    await this.dataSource.transaction((manager) =>
+      this.setPassword(manager, user.id, password_hash, sha256(sessionCode)),
+    );
+  }
+
+  // Sessions and letters are deleted with the user by their foreign keys
+  async remove(user: User, password: string): Promise<void> {
+    await this.checkPassword(user, password);
+    await this.dataSource.manager.delete(User, user.id);
+  }
+
+  // 403, not 401: the visitor is still logged in
+  private async checkPassword(user: User, password: string): Promise<void> {
+    if (
+      !user.password_hash ||
+      !(await argon2.verify(user.password_hash, password))
+    ) {
+      throw new ForbiddenException('Wrong password');
+    }
+  }
+
+  // The answer is the same with and without a letter, and does not wait for the mail service:
+  // its time would tell whether the address has an account
+  private async sendLetter(
+    email: string,
+    create: (manager: EntityManager, address: string) => Promise<Letter | null>,
+  ): Promise<void> {
+    this.mail.assertReady();
+    const address = normalize(email);
+    const letter = await this.dataSource.transaction((manager) =>
+      create(manager, address),
+    );
+    if (letter) void this.mail.send(address, letter.purpose, letter.code);
+  }
+
+  // Locked, so that parallel requests cannot pass the limit of letters
+  private lockUser(manager: EntityManager, email: string) {
+    return manager.findOne(User, {
+      where: { email },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
+  private async createLetter(
+    manager: EntityManager,
+    userId: number,
+    purpose: LetterPurpose,
+  ): Promise<Letter | null> {
+    const recent = await manager.countBy(UserToken, {
+      user_id: userId,
+      created_at: MoreThan(fromNow(-HOUR_MS)),
+    });
+    if (recent >= LETTERS_PER_HOUR) return null;
+
+    // older than the longest link and not needed for the count
+    await manager.delete(UserToken, {
+      user_id: userId,
+      created_at: LessThan(fromNow(-DAY_MS)),
+    });
+    const code = newCode();
+    await manager.insert(UserToken, {
+      token_hash: sha256(code),
+      user_id: userId,
+      purpose,
+      expires_at: fromNow(LETTER_MS[purpose]),
+    });
+    return { purpose, code };
+  }
+
+  // One UPDATE checks and spends the code, so it cannot be used twice at the same time
+  private async useCode(
+    manager: EntityManager,
+    code: string,
+    purpose: LetterPurpose,
+  ): Promise<number> {
+    const token_hash = sha256(code);
+    const now = new Date();
+    const { affected } = await manager.update(
+      UserToken,
+      { token_hash, purpose, expires_at: MoreThan(now) },
+      { expires_at: now },
+    );
+    if (!affected) throw new GoneException('This link has expired');
+    const token = await manager.findOneByOrFail(UserToken, { token_hash });
+    return token.user_id;
+  }
+
+  private async confirmEmail(manager: EntityManager, userId: number) {
+    await manager.update(
+      User,
+      { id: userId, email_confirmed_at: IsNull() },
+      { email_confirmed_at: new Date() },
+    );
+  }
+
+  // Closes all sessions except keepSession and cancels the reset links that were not used
+  private async setPassword(
+    manager: EntityManager,
+    userId: number,
+    password_hash: string,
+    keepSession = '',
+  ): Promise<void> {
+    await manager.update(User, userId, { password_hash });
+    await manager.delete(UserSession, {
+      user_id: userId,
+      token_hash: Not(keepSession),
+    });
+    const now = new Date();
+    await manager.update(
+      UserToken,
+      { user_id: userId, purpose: 'reset', expires_at: MoreThan(now) },
+      { expires_at: now },
+    );
+  }
+}
