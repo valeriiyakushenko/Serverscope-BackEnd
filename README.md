@@ -47,12 +47,12 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `GET /servers/:id/chart` | online for 24 h (15-minute steps) or 3, 7, 30 days (hourly) |
 | `GET /servers/:id/rank-chart` | daily rank, score and uptime for 3, 7, 30 days |
 | `GET /servers/:id/uptime-chart` | share of time with players, by hour or by day |
+| `GET /games/:appid/chart` | online history of a game by hour, up to 90 days |
 | `GET /servers/:id/forecast`, `/games/:appid/forecast` | expected online by hour: 24 hours for the top 100 servers of a game, 7 days for a game |
 | `GET /servers/:id/insights` | website only: usual online by weekday and hour, record, game settings from the server's tags |
 | `GET /servers/:id/flags`, `/games/:appid/flags` | anomaly flags of the last 7 checked days with their reasons |
 | `GET /games/fast-growing`, `/games/:appid/fast-growing` | servers whose average online has grown fast lately, for all games or for one, recalculated once a day |
 | `/v1/servers…`, `/v1/games…` | the same server and game routes, with an API key |
-| `GET /v1/games/:appid/chart` | online history of a game by hour, up to 90 days |
 | `GET /v1/games/:appid/maps`, `/regions` | average and peak online by map and by region |
 | `POST /v1/auth/register`, `/login` | developer account, JWT for 7 days |
 | `POST`, `GET /v1/keys`, `DELETE /v1/keys/:id` | issue, list and revoke API keys |

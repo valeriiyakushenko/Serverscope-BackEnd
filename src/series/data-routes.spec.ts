@@ -95,6 +95,7 @@ describe('data routes', () => {
     '/servers/filters?appid=440',
     '/servers/5/forecast',
     '/servers/5/flags',
+    '/games/440/chart?period=7d',
     '/games/440/forecast',
     '/games/440/maps',
     '/games/440/regions',
@@ -106,15 +107,13 @@ describe('data routes', () => {
     await get(`/v1${url}`, 'key').expect(200);
   });
 
-  it.each(['/v1/games', '/v1/games/440/chart?period=7d'])(
-    '%s needs a key',
-    async (url) => {
-      await get(url).expect(401);
-      await get(url, 'key').expect(200);
-    },
-  );
+  it('/v1/games needs a key', async () => {
+    await get('/v1/games').expect(401);
+    await get('/v1/games', 'key').expect(200);
+  });
 
   it.each([
+    ['chart', games.findChart],
     ['maps', games.findMaps],
     ['regions', games.findRegions],
   ])('caches /games/:appid/%s for each period', async (place, find) => {
@@ -130,6 +129,7 @@ describe('data routes', () => {
     await get('/servers/0/forecast').expect(400);
     await get('/games/abc/flags').expect(400);
     await get('/v1/games/440/chart', 'key').expect(400);
+    await get('/games/440/chart').expect(400);
     await get('/v1/games/440/maps?period=90d', 'key').expect(400);
     await get('/games/440/maps?period=90d').expect(400);
     await get('/games/0/regions').expect(400);
