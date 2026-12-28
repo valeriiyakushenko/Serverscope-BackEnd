@@ -56,6 +56,7 @@ export class UsersAuthController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post('register')
+  @RateLimitTier('letter')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Sign up on the website and get a letter with a link',
@@ -77,6 +78,7 @@ export class UsersAuthController {
   }
 
   @Post('resend')
+  @RateLimitTier('letter')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Send the confirmation letter again',
@@ -123,6 +125,7 @@ export class UsersAuthController {
   }
 
   @Post('forgot')
+  @RateLimitTier('letter')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Send a link to set a new password',

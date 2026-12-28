@@ -28,8 +28,7 @@ type Where = Row | number;
 
 function matches(row: Row, where: Where): boolean {
   if (typeof where === 'number') return row.id === where;
-  return Object.entries(where).every(([key, expected]) => {
-    const value = row[key];
+  const matchesValue = (value: unknown, expected: unknown): boolean => {
     if (!(expected instanceof FindOperator)) return value === expected;
     const operand = expected.value as Date | string;
     switch (expected.type) {
@@ -38,13 +37,16 @@ function matches(row: Row, where: Where): boolean {
       case 'lessThan':
         return (value as Date) < operand;
       case 'not':
-        return value !== operand;
+        return !matchesValue(value, expected.child ?? operand);
       case 'isNull':
         return value === null;
       default:
         throw new Error(`Unknown operator ${expected.type}`);
     }
-  });
+  };
+  return Object.entries(where).every(([key, expected]) =>
+    matchesValue(row[key], expected),
+  );
 }
 
 // The part of EntityManager that the service uses, over arrays
@@ -66,6 +68,7 @@ class MemoryDb {
         id: this.nextId++,
         password_hash: null,
         email_confirmed_at: null,
+        created_at: new Date(),
         ...values,
       });
     }
@@ -467,14 +470,60 @@ describe('accounts', () => {
     expect(db.of(User)).toHaveLength(0);
   });
 
+  describe('unconfirmed accounts', () => {
+    const old = new Date(Date.now() - 7 * DAY - MINUTE);
+    const signUpAnother = () =>
+      post('/auth/register', {
+        email: 'another@example.com',
+        password: PASSWORD,
+      }).expect(204);
+    const emails = () => db.of(User).map((row) => row.email);
+
+    it('are deleted after 7 days by the next sign-up', async () => {
+      await db.upsert(User, { email: 'old@example.com', created_at: old });
+      await db.upsert(User, {
+        email: 'recent@example.com',
+        created_at: new Date(Date.now() - 7 * DAY + MINUTE),
+      });
+      await signUpAnother();
+      expect(emails()).toEqual(['recent@example.com', 'another@example.com']);
+    });
+
+    it('never touches a confirmed one or one without an email', async () => {
+      await db.upsert(User, {
+        email: 'confirmed@example.com',
+        created_at: old,
+        email_confirmed_at: old,
+      });
+      await db.upsert(User, { email: null, created_at: old });
+      await signUpAnother();
+      expect(emails()).toEqual([
+        'confirmed@example.com',
+        null,
+        'another@example.com',
+      ]);
+    });
+
+    it('lets the same address sign up again as a new one', async () => {
+      await db.upsert(User, {
+        email: EMAIL,
+        password_hash: 'old',
+        created_at: old,
+      });
+      await signUp();
+      expect(letters()[0].page).toBe('/confirm-email');
+      await logIn();
+    });
+  });
+
   describe('every route', () => {
     const CHANGING = [
-      ['post', '/auth/register', 'auth'],
+      ['post', '/auth/register', 'letter'],
       ['post', '/auth/confirm', 'auth'],
-      ['post', '/auth/resend', 'auth'],
+      ['post', '/auth/resend', 'letter'],
       ['post', '/auth/login', 'auth'],
       ['post', '/auth/logout', 'site'],
-      ['post', '/auth/forgot', 'auth'],
+      ['post', '/auth/forgot', 'letter'],
       ['post', '/auth/reset', 'auth'],
       ['post', '/me/password', 'auth'],
       ['delete', '/me', 'auth'],
@@ -500,6 +549,13 @@ describe('accounts', () => {
       expect(redis.eval).toHaveBeenCalledTimes(1);
       const [[, , key]] = redis.eval.mock.calls as string[][];
       expect(key).toMatch(new RegExp(`^rate_limit:ip:${tier}:`));
+    });
+
+    it('gives letters 10 requests and then 1 per hour', async () => {
+      await post('/auth/forgot', { email: EMAIL }).expect(204);
+      const [[, , , capacity, refillPerSec]] = redis.eval.mock
+        .calls as unknown[][];
+      expect([capacity, refillPerSec]).toEqual([10, 1 / 3600]);
     });
 
     it('GET /me is not cached and needs a session', async () => {

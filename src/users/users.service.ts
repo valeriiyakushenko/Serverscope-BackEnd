@@ -27,6 +27,7 @@ const LETTER_MS: Record<LetterPurpose, number> = {
   reset: HOUR_MS,
 };
 const LETTERS_PER_HOUR = 3;
+const UNCONFIRMED_MS = 7 * DAY_MS;
 
 interface Letter {
   purpose: LetterPurpose;
@@ -52,6 +53,7 @@ export class UsersService {
   async register(email: string, password: string): Promise<void> {
     const password_hash = await argon2.hash(password);
     await this.sendLetter(email, async (manager, address) => {
+      await this.removeUnconfirmed(manager);
       // two sign-ups at once must not fail on the unique email
       await manager.upsert(User, { email: address }, ['email']);
       const user = await this.lockUser(manager, address);
@@ -197,6 +199,15 @@ export class UsersService {
       create(manager, address),
     );
     if (letter) void this.mail.send(address, letter.purpose, letter.code);
+  }
+
+  // Only accounts with an email that was never confirmed: one without an email has nothing to confirm
+  private async removeUnconfirmed(manager: EntityManager): Promise<void> {
+    await manager.delete(User, {
+      email: Not(IsNull()),
+      email_confirmed_at: IsNull(),
+      created_at: LessThan(fromNow(-UNCONFIRMED_MS)),
+    });
   }
 
   // Locked, so that parallel requests cannot pass the limit of letters

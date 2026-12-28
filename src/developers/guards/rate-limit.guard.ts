@@ -31,11 +31,13 @@ const TARIFF_LIMITS: Record<string, TariffConfig> = {
 // site: a whole room behind one Wi-Fi address shares the bucket. A server page is 7 requests, so 300 is
 // 42 of them at once. 30 people with a click every 10 seconds each need about 9 requests per second.
 // auth: 5 login or register attempts per minute against password guessing.
+// letter: account routes that send an email. The mail service has a daily limit for the whole site.
 // badKey: requests with an unknown or revoked API key. As wide as site, so that one broken client does not
 // lock out the valid keys behind the same address.
 const IP_LIMITS = {
   site: { capacity: 300, refillPerSec: 10 },
   auth: { capacity: 5, refillPerSec: 5 / 60 },
+  letter: { capacity: 10, refillPerSec: 1 / 3600 },
   badKey: { capacity: 300, refillPerSec: 10 },
 } satisfies Record<string, TariffConfig>;
 

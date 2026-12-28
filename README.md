@@ -63,7 +63,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
 
-**Website accounts.** They are separate from developer accounts. A visitor signs up with an email and a password and can log in after opening the link from a letter. The session is an `HttpOnly`, `SameSite=Lax` cookie. The database stores only SHA-256 hashes of session and letter codes. Links work once: 24 hours to confirm an email, 1 hour to set a new password, which also closes other sessions. Sign-up, "send again" and "forgot password" answer the same whether the address has an account or not, and one address gets at most 3 letters per hour. Requests that change something are accepted only with the `Origin` of the website.
+**Website accounts.** They are separate from developer accounts. A visitor signs up with an email and a password and can log in after opening the link from a letter. The session is an `HttpOnly`, `SameSite=Lax` cookie. The database stores only SHA-256 hashes of session and letter codes. Links work once: 24 hours to confirm an email, 1 hour to set a new password, which also closes other sessions. Sign-up, "send again" and "forgot password" answer the same whether the address has an account or not, and one address gets at most 3 letters per hour. An account whose email is not confirmed is deleted by the first sign-up after 7 days. Requests that change something are accepted only with the `Origin` of the website.
 
 **Rate limiting.** It is a token bucket in Redis. One Lua script reads, refills and spends the bucket atomically, so parallel requests cannot overspend it. Every answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. A request over the limit gets `429` with `Retry-After`.
 
@@ -72,7 +72,8 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | key, `free` | 600 | 20 per second | `/v1/servers…`, `/v1/games…` and `/v1/webhooks` (every new key is `free`) |
 | key, `pro` / `enterprise` | 1500 / 3000 | 50 / 100 per second | defined, not issued yet |
 | IP, `site` | 300 | 10 per second | website routes, `/health` and `/v1/keys` |
-| IP, `auth` | 5 | 5 per minute | register and login of developers, and account routes with a password or a letter, against password guessing |
+| IP, `auth` | 5 | 5 per minute | register and login of developers, and account routes with a password or a code, against password guessing |
+| IP, `letter` | 10 | 1 per hour | `/auth/register`, `/resend` and `/forgot`: they send an email |
 
 All keys of one developer share one bucket, so switching keys does not raise the limit. A developer can have up to 5 active keys; the sixth gets `409` until one is revoked.
 
