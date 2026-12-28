@@ -226,6 +226,29 @@ describe('accounts', () => {
     });
   });
 
+  it.each([
+    ['confirm', '/confirm-email', 'Confirm email'],
+    ['reset', '/reset-password', 'Set new password'],
+  ])(
+    'the %s letter has the same link in html and text',
+    async (kind, page, button) => {
+      await post('/auth/register', { email: EMAIL, password: PASSWORD });
+      if (kind === 'reset') await post('/auth/forgot', { email: EMAIL });
+      const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+      const { html, text } = JSON.parse(init.body as string) as Record<
+        string,
+        string
+      >;
+      const link = `${SITE}${page}#${lastCode()}`;
+      expect(text.match(/https?:\S+/g)).toEqual([link]);
+      // the button, the link under it and its visible text; nothing else to load
+      expect(html.match(/https?:[^"<\s]+/g)).toEqual([link, link, link]);
+      expect(html).toContain(`>${button}</a>`);
+      expect(html).toContain(`>${link}</a>`);
+      expect(html).not.toMatch(/<img|<style|<link|url\(|undefined/);
+    },
+  );
+
   it('stores only hashes of the codes', async () => {
     await signUp();
     const cookie = await logIn();
@@ -388,6 +411,7 @@ describe('accounts', () => {
       expect(log).toHaveBeenCalledWith(
         expect.stringContaining('http://localhost:5173/confirm-email#'),
       );
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('<'));
     });
 
     it.each(['RESEND_API_KEY', 'MAIL_FROM'])(
