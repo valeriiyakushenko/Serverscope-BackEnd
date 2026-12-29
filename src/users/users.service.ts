@@ -378,7 +378,9 @@ export class UsersService {
     // Letters to a new address are counted by the address, whoever asks for them.
     // They do not count for its account: a stranger must not use up the letters of its owner.
     const recent = await manager.countBy(UserToken, {
-      ...(newEmail ? { email: newEmail } : { user_id: userId }),
+      ...(newEmail
+        ? { email: newEmail }
+        : { user_id: userId, email: IsNull() }),
       created_at: MoreThan(fromNow(-HOUR_MS)),
     });
     if (recent >= LETTERS_PER_HOUR) return null;

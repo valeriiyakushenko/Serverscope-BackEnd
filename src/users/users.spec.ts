@@ -1114,6 +1114,17 @@ describe('accounts', () => {
         expect((await me(session)).body).toMatchObject({ email: OTHER });
       });
 
+      it('letters about adding an email do not use up those for the password', async () => {
+        const session = await logInWith('steam');
+        await addEmail(session, 'plaayer@example.com');
+        await addEmail(session, 'player@example.con');
+        await addEmail(session);
+        await post('/auth/confirm', { token: lastLink() }).expect(204);
+        await post('/auth/forgot', { email: EMAIL }).expect(204);
+        expect(mails()).toHaveLength(4);
+        expect(mails()[3].text).toContain(`${SITE}/reset-password#`);
+      });
+
       it('a sign-up that nobody confirmed does not hold the address', async () => {
         await post('/auth/register', { email: EMAIL, password: PASSWORD });
         const session = await logInWith('steam');
