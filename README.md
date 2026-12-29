@@ -39,7 +39,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 | Route | What it returns |
 |---|---|
-| `GET /games`, `/games/:appid` | the 15 games: players and servers now, last 24 hours by hour |
+| `GET /games`, `/games/:appid` | the 16 games: players and servers now, last 24 hours by hour |
 | `GET /servers?appid=…` | servers of a game: search, filters by IP, region, map, game settings, online, VAC, sorting by rank, players or name |
 | `GET /servers/maps?appid=…` | maps with at least N servers |
 | `GET /servers/filters?appid=…` | regions, maps and game settings to filter by, with the number of servers |
