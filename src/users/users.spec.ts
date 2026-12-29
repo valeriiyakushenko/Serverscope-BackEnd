@@ -9,6 +9,9 @@ import { configureApp } from '../configure-app';
 import { REDIS_CLIENT } from '../developers/guards/rate-limit.guard';
 import { MailService } from './mail.service';
 import { MeController } from './me.controller';
+import { SocialLoginController } from './social-login.controller';
+import { SocialLoginService } from './social-login.service';
+import { type Provider, UserLogin } from './user-login.entity';
 import { UserSession } from './user-session.entity';
 import { UserToken } from './user-token.entity';
 import { User } from './user.entity';
@@ -64,19 +67,30 @@ class MemoryDb {
   }
   upsert(entity: unknown, values: Row) {
     if (!this.of(entity).some((row) => row.email === values.email)) {
-      this.of(entity).push({
-        id: this.nextId++,
-        password_hash: null,
-        email_confirmed_at: null,
-        created_at: new Date(),
-        ...values,
-      });
+      return this.insert(entity, values);
     }
     return Promise.resolve();
   }
   insert(entity: unknown, values: Row) {
-    this.of(entity).push({ created_at: new Date(), ...values });
-    return Promise.resolve();
+    const row = {
+      ...(entity === User && {
+        id: this.nextId++,
+        password_hash: null,
+        email_confirmed_at: null,
+      }),
+      created_at: new Date(),
+      ...values,
+    };
+    this.of(entity).push(row);
+    return Promise.resolve({ identifiers: [row] });
+  }
+  find(entity: unknown, { where }: { where: Row }) {
+    return Promise.resolve(
+      this.of(entity).filter((row) => matches(row, where)),
+    );
+  }
+  async existsBy(entity: unknown, where: Where) {
+    return (await this.countBy(entity, where)) > 0;
   }
   findOneBy(entity: unknown, where: Where) {
     return Promise.resolve(
@@ -126,6 +140,10 @@ describe('accounts', () => {
       RESEND_API_KEY: 'key',
       MAIL_FROM: 'Site <no-reply@site.test>',
       SITE_URL: `${SITE}/`,
+      GOOGLE_CLIENT_ID: 'google-id',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+      DISCORD_CLIENT_ID: 'discord-id',
+      DISCORD_CLIENT_SECRET: 'discord-secret',
     };
     redis.eval.mockReset().mockResolvedValue([1, 4, 0, 1]);
     fetchMock = jest
@@ -135,9 +153,10 @@ describe('accounts', () => {
     logError = jest.spyOn(Logger.prototype, 'error').mockImplementation();
 
     const module = await Test.createTestingModule({
-      controllers: [UsersAuthController, MeController],
+      controllers: [UsersAuthController, SocialLoginController, MeController],
       providers: [
         UsersService,
+        SocialLoginService,
         MailService,
         { provide: DataSource, useValue: db },
         { provide: REDIS_CLIENT, useValue: redis },
@@ -149,7 +168,8 @@ describe('accounts', () => {
     }).compile();
     app = module.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    // one port for the whole test: otherwise supertest opens a new one for every request
+    await app.listen(0);
   });
 
   afterEach(async () => {
@@ -206,7 +226,12 @@ describe('accounts', () => {
     ]);
     await post('/auth/confirm', { token: lastCode() }).expect(204);
     const cookie = await logIn();
-    expect((await me(cookie).expect(200)).body).toEqual({ email: EMAIL });
+    expect((await me(cookie).expect(200)).body).toEqual({
+      id: 1,
+      email: EMAIL,
+      hasPassword: true,
+      logins: [],
+    });
 
     const res = await post('/auth/logout', {}, cookie).expect(204);
     expect(res.headers['set-cookie'][0]).toMatch(/^session=;.*1970/);
@@ -540,8 +565,382 @@ describe('accounts', () => {
     });
   });
 
+  describe('login through another service', () => {
+    const STEAM_ID = '76561197960287930';
+    const STEAM = 'https://steamcommunity.com/openid/login';
+    const FAILED = (provider: Provider) =>
+      `${SITE}/login?error=failed&provider=${provider}`;
+    type Changes = Record<string, unknown>;
+
+    let warn: jest.SpyInstance;
+    let answers: Record<string, () => Response>;
+    let nonce: string;
+    let claims: Changes; // of the Google ID token
+    let discordUser: Changes;
+
+    beforeEach(() => {
+      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      claims = {};
+      discordUser = {};
+      answers = {
+        'https://oauth2.googleapis.com/token': () => {
+          const payload = {
+            iss: 'https://accounts.google.com',
+            aud: 'google-id',
+            exp: Date.now() / 1000 + 3600,
+            nonce,
+            sub: 'g1',
+            email: 'Player@Example.com',
+            email_verified: true,
+            ...claims,
+          };
+          const body = Buffer.from(JSON.stringify(payload));
+          return Response.json({
+            id_token: `x.${body.toString('base64url')}.x`,
+          });
+        },
+        'https://discord.com/api/oauth2/token': () =>
+          Response.json({ access_token: 'access' }),
+        'https://discord.com/api/v10/users/@me': () =>
+          Response.json({
+            id: 'd1',
+            username: 'player',
+            email: EMAIL,
+            verified: true,
+            ...discordUser,
+          }),
+        [STEAM]: () => new Response('ns:x\nis_valid:true\n'),
+      };
+      fetchMock.mockImplementation((url: string) =>
+        Promise.resolve(answers[url]?.() ?? new Response('{}')),
+      );
+    });
+
+    const start = async (provider: Provider) => {
+      const res = await post(`/auth/${provider}/start`).expect(200);
+      const { url } = res.body as { url: string };
+      const cookie = res.headers['set-cookie'][0];
+      return { url: new URL(url), cookie, pair: cookie.split(';')[0] };
+    };
+    const callback = (provider: string, query: Changes, cookie = '') =>
+      request(app.getHttpServer())
+        .get(`/auth/${provider}/callback`)
+        .query(query)
+        .set('Cookie', cookie);
+
+    // What the service sends back when the visitor has agreed
+    const answerTo = (provider: Provider, url: URL): Changes => {
+      const sent = url.searchParams;
+      if (provider !== 'steam') {
+        nonce = sent.get('nonce') ?? '';
+        return {
+          code: 'the-code',
+          state: sent.get('state'),
+          ...(provider === 'discord' && { iss: 'https://discord.com' }),
+        };
+      }
+      const returnTo = sent.get('openid.return_to')!;
+      const id = `https://steamcommunity.com/openid/id/${STEAM_ID}`;
+      return {
+        state: new URL(returnTo).searchParams.get('state'),
+        'openid.ns': 'http://specs.openid.net/auth/2.0',
+        'openid.mode': 'id_res',
+        'openid.op_endpoint': STEAM,
+        'openid.claimed_id': id,
+        'openid.identity': id,
+        'openid.return_to': returnTo,
+        'openid.response_nonce': '2026-01-01T00:00:00Zx',
+        'openid.assoc_handle': '1234567890',
+        'openid.signed':
+          'signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle',
+        'openid.sig': 'sig',
+      };
+    };
+    const comeBack = async (provider: Provider, changes: Changes = {}) => {
+      const { url, pair } = await start(provider);
+      return callback(
+        provider,
+        { ...answerTo(provider, url), ...changes },
+        pair,
+      );
+    };
+    const sessionOf = (res: { headers: Record<string, unknown> }) =>
+      (res.headers['set-cookie'] as string[] | undefined)
+        ?.find((cookie) => cookie.startsWith('session='))
+        ?.split(';')[0];
+    const enter = async (provider: Provider) => {
+      const res = await comeBack(provider);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(`${SITE}/login`);
+      return (await me(sessionOf(res)).expect(200)).body as Changes;
+    };
+    const expectFailed = (
+      res: { status: number; headers: Record<string, unknown> },
+      provider: Provider,
+    ) => {
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(FAILED(provider));
+      expect(sessionOf(res)).toBeUndefined();
+      expect(db.of(UserSession)).toHaveLength(0);
+    };
+
+    it.each([
+      ['google', 'openid email', 'google-id'],
+      ['discord', 'identify email', 'discord-id'],
+    ] as const)(
+      '%s: sends the visitor with PKCE',
+      async (provider, ...rest) => {
+        const { url, pair } = await start(provider);
+        const [scope, id] = rest;
+        const [, state, verifier] = pair.split('.');
+        expect(Object.fromEntries(url.searchParams)).toMatchObject({
+          client_id: id,
+          redirect_uri: `${SITE}/api/auth/${provider}/callback`,
+          response_type: 'code',
+          scope,
+          state,
+          code_challenge: createHash('sha256')
+            .update(verifier)
+            .digest('base64url'),
+          code_challenge_method: 'S256',
+        });
+
+        await callback(provider, answerTo(provider, url), pair);
+        const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(Object.fromEntries(init.body as URLSearchParams)).toMatchObject({
+          code: 'the-code',
+          code_verifier: verifier,
+        });
+      },
+    );
+
+    it.each([
+      ['test', false],
+      ['production', true],
+    ])(
+      'in %s: the cookie lives 10 minutes, Secure is %s',
+      async (env, secure) => {
+        process.env.NODE_ENV = env;
+        const { cookie } = await start('steam');
+        expect(cookie).toContain('HttpOnly');
+        expect(cookie).toContain('SameSite=Lax');
+        expect(cookie).toContain('Max-Age=600');
+        expect(cookie.includes('Secure')).toBe(secure);
+      },
+    );
+
+    it('creates an account without an email for Steam, once', async () => {
+      const first = await enter('steam');
+      expect(first).toEqual({
+        id: 1,
+        email: null,
+        hasPassword: false,
+        logins: [{ provider: 'steam', label: STEAM_ID }],
+      });
+      expect(await enter('steam')).toEqual(first);
+      expect(db.of(User)).toHaveLength(1);
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(STEAM);
+      const sent = init.body as URLSearchParams;
+      expect(sent.get('openid.mode')).toBe('check_authentication');
+      expect(sent.get('openid.sig')).toBe('sig');
+      expect(sent.has('state')).toBe(false);
+    });
+
+    it('Google and Discord with one confirmed email open one account', async () => {
+      await enter('google');
+      expect(await enter('discord')).toEqual({
+        id: 1,
+        email: EMAIL,
+        hasPassword: false,
+        logins: [
+          { provider: 'google', label: 'Player@Example.com' },
+          { provider: 'discord', label: 'player' },
+        ],
+      });
+    });
+
+    it('opens the account that has confirmed the same email, password kept', async () => {
+      await signUp();
+      expect(await enter('google')).toMatchObject({ id: 1, hasPassword: true });
+      await logIn();
+    });
+
+    it('takes an unconfirmed account from the one who signed up', async () => {
+      await post('/auth/register', { email: EMAIL, password: PASSWORD });
+      const confirm = lastCode();
+      await post('/auth/forgot', { email: EMAIL });
+      const reset = lastCode();
+
+      expect(await enter('google')).toMatchObject({
+        id: 1,
+        email: EMAIL,
+        hasPassword: false,
+      });
+      await post('/auth/login', { email: EMAIL, password: PASSWORD }).expect(
+        401,
+      );
+      await post('/auth/confirm', { token: confirm }).expect(410);
+      await post('/auth/reset', {
+        token: reset,
+        password: 'a-stranger',
+      }).expect(410);
+    });
+
+    it.each([
+      ['google', () => (claims = { email_verified: false })],
+      ['discord', () => (discordUser = { verified: false })],
+      ['discord', () => (discordUser = { verified: undefined })],
+      ['discord', () => (discordUser = { email: null })],
+    ] as const)(
+      '%s without a confirmed email gets its own account',
+      async (provider, change) => {
+        await signUp();
+        change();
+        expect(await enter(provider)).toMatchObject({ id: 2, email: null });
+        expect(await enter(provider)).toMatchObject({ id: 2 });
+      },
+    );
+
+    it('finds the account by its number there, not by the email', async () => {
+      await enter('google');
+      claims = { email: 'new@example.com' };
+      expect(await enter('google')).toMatchObject({
+        id: 1,
+        email: EMAIL,
+        logins: [{ provider: 'google', label: 'new@example.com' }],
+      });
+    });
+
+    it('a second Google account with the same email does not replace the first', async () => {
+      await enter('google');
+      claims = { sub: 'g2' };
+      expect(await enter('google')).toMatchObject({ id: 1 });
+      expect(db.of(UserLogin).map((row) => row.provider_id)).toEqual(['g1']);
+    });
+
+    describe.each(['steam', 'google', 'discord'] as const)('%s', (provider) => {
+      it('refuses a state of another browser, and one without a cookie', async () => {
+        const stranger = await start(provider);
+        const { pair } = await start(provider);
+        const query = answerTo(provider, stranger.url);
+        expectFailed(await callback(provider, query, pair), provider);
+        expectFailed(await callback(provider, query), provider);
+        const { state, ...stateless } = query;
+        expect(state).toBeDefined();
+        expectFailed(await callback(provider, stateless, pair), provider);
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('refuses the cookie of another service', async () => {
+        const { url, pair } = await start(provider);
+        const other = provider === 'steam' ? 'google' : 'steam';
+        const cookie = pair.replace(`=${provider}.`, `=${other}.`);
+        const query = answerTo(provider, url);
+        expectFailed(await callback(provider, query, cookie), provider);
+      });
+
+      it('tells a refusal from a failure', async () => {
+        const { url, pair } = await start(provider);
+        const { state } = answerTo(provider, url);
+        const refusal =
+          provider === 'steam'
+            ? { 'openid.mode': 'cancel' }
+            : { error: 'access_denied' };
+        const res = await callback(provider, { state, ...refusal }, pair);
+        expect(res.status).toBe(302);
+        expect(res.headers.location).toBe(
+          `${SITE}/login?error=cancelled&provider=${provider}`,
+        );
+        expect(res.headers['set-cookie'][0]).toMatch(/^login=;.*1970/);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('fails when the service is down, and logs no code', async () => {
+        fetchMock.mockResolvedValue(new Response('{}', { status: 500 }));
+        expectFailed(await comeBack(provider), provider);
+        fetchMock.mockRejectedValue(new Error('timeout'));
+        expectFailed(await comeBack(provider), provider);
+        fetchMock.mockImplementation(() => Promise.resolve(new Response('{}')));
+        expectFailed(await comeBack(provider), provider);
+        expect(warn).toHaveBeenCalledTimes(3);
+        expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+          /the-code|openid\./,
+        );
+      });
+
+      it('answers a request over the limit with a page too', async () => {
+        const { url, pair } = await start(provider);
+        redis.eval.mockResolvedValue([0, 0, 5, 5]);
+        const res = await callback(provider, answerTo(provider, url), pair);
+        expectFailed(res, provider);
+      });
+    });
+
+    it.each([
+      { iss: 'https://evil.test' },
+      { aud: 'another-site' },
+      { exp: Date.now() / 1000 - 1 },
+      { exp: undefined },
+      { nonce: 'another' },
+      { sub: undefined },
+    ])('refuses a Google token with %j', async (change) => {
+      claims = change;
+      expectFailed(await comeBack('google'), 'google');
+    });
+
+    it.each([undefined, 'https://evil.test'])(
+      'refuses a Discord answer from %s',
+      async (iss) => {
+        expectFailed(await comeBack('discord', { iss }), 'discord');
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<Changes>([
+      { 'openid.op_endpoint': 'https://evil.test/openid' },
+      { 'openid.return_to': `${SITE}/api/auth/steam/callback?state=x` },
+      { 'openid.claimed_id': 'https://evil.test/openid/id/76561197960287930' },
+      { 'openid.identity': 'https://steamcommunity.com/openid/id/1' },
+      { 'openid.signed': 'signed,op_endpoint,identity,return_to' },
+      { 'openid.mode': 'error' },
+      { 'openid.ns': 'http://openid.net/signon/1.1' },
+      { 'openid.sig': ['a', 'b'] },
+    ])('refuses a Steam answer with %j', async (change) => {
+      expectFailed(await comeBack('steam', change), 'steam');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses what Steam does not confirm', async () => {
+      answers[STEAM] = () => new Response('ns:x\nis_valid:false\n');
+      expectFailed(await comeBack('steam'), 'steam');
+    });
+
+    it('without its keys only that service answers 503', async () => {
+      settings.GOOGLE_CLIENT_SECRET = '';
+      await post('/auth/google/start').expect(503);
+      await post('/auth/discord/start').expect(200);
+      await post('/auth/steam/start').expect(200);
+    });
+
+    it('does not know other services', async () => {
+      await post('/auth/toString/start').expect(404);
+      const res = await callback('github', {}).expect(302);
+      expect(res.headers.location).toBe(`${SITE}/login?error=failed`);
+    });
+
+    it('the callback spends the site bucket and is never cached', async () => {
+      const res = await callback('steam', {});
+      expect(res.headers['cache-control']).toBe('no-store');
+      const [[, , key]] = redis.eval.mock.calls as string[][];
+      expect(key).toMatch(/^rate_limit:ip:site:/);
+    });
+  });
+
   describe('every route', () => {
     const CHANGING = [
+      ['post', '/auth/steam/start', 'auth'],
       ['post', '/auth/register', 'letter'],
       ['post', '/auth/confirm', 'auth'],
       ['post', '/auth/resend', 'letter'],

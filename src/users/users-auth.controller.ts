@@ -107,7 +107,7 @@ export class UsersAuthController {
       dto.password,
     );
     setSessionCookie(response, code);
-    return { email: user.email };
+    return this.usersService.describe(user);
   }
 
   @Post('logout')

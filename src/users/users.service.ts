@@ -14,7 +14,10 @@ import {
   MoreThan,
   Not,
 } from 'typeorm';
+import type { MeDto } from './dto/users.dto';
 import { MailService } from './mail.service';
+import type { Identity } from './social-login.service';
+import { UserLogin } from './user-login.entity';
 import { LetterPurpose, UserToken } from './user-token.entity';
 import { UserSession } from './user-session.entity';
 import { User } from './user.entity';
@@ -117,17 +120,36 @@ export class UsersService {
       throw new ForbiddenException('Email is not confirmed');
     }
 
-    await manager.delete(UserSession, {
-      user_id: user.id,
-      expires_at: LessThan(new Date()),
+    return { user, code: await this.createSession(manager, user.id) };
+  }
+
+  // Returns the code of the new session. The first login finds the account by its email or creates one.
+  loginWith(identity: Identity): Promise<string> {
+    const { provider, providerId: provider_id, label } = identity;
+    return this.dataSource.transaction(async (manager) => {
+      const login = await manager.findOneBy(UserLogin, {
+        provider,
+        provider_id,
+      });
+      if (login && login.label !== label) {
+        await manager.update(UserLogin, { provider, provider_id }, { label });
+      }
+      const userId = login?.user_id ?? (await this.addLogin(manager, identity));
+      return this.createSession(manager, userId);
     });
-    const code = newCode();
-    await manager.insert(UserSession, {
-      token_hash: sha256(code),
-      user_id: user.id,
-      expires_at: fromNow(SESSION_MS),
+  }
+
+  async describe(user: User): Promise<MeDto> {
+    const logins = await this.dataSource.manager.find(UserLogin, {
+      where: { user_id: user.id },
+      order: { created_at: 'ASC' },
     });
-    return { user, code };
+    return {
+      id: user.id,
+      email: user.email,
+      hasPassword: user.password_hash !== null,
+      logins: logins.map(({ provider, label }) => ({ provider, label })),
+    };
   }
 
   async logout(code: string): Promise<void> {
@@ -175,6 +197,71 @@ export class UsersService {
   async remove(user: User, password: string): Promise<void> {
     await this.checkPassword(user, password);
     await this.dataSource.manager.delete(User, user.id);
+  }
+
+  private async createSession(
+    manager: EntityManager,
+    userId: number,
+  ): Promise<string> {
+    await manager.delete(UserSession, {
+      user_id: userId,
+      expires_at: LessThan(new Date()),
+    });
+    const code = newCode();
+    await manager.insert(UserSession, {
+      token_hash: sha256(code),
+      user_id: userId,
+      expires_at: fromNow(SESSION_MS),
+    });
+    return code;
+  }
+
+  private async addLogin(
+    manager: EntityManager,
+    { provider, providerId: provider_id, label, email }: Identity,
+  ): Promise<number> {
+    const user_id = email
+      ? await this.ownerOf(manager, normalize(email))
+      : await this.createWithoutEmail(manager);
+    // The account may already have another login of this service. The email is enough to let in,
+    // and that login stays: only its owner may replace it.
+    if (!(await manager.existsBy(UserLogin, { user_id, provider }))) {
+      await manager.insert(UserLogin, {
+        provider,
+        provider_id,
+        user_id,
+        label,
+      });
+    }
+    return user_id;
+  }
+
+  // The account of an email that the visitor has proved to own
+  private async ownerOf(
+    manager: EntityManager,
+    email: string,
+  ): Promise<number> {
+    await manager.upsert(User, { email }, ['email']);
+    const user = (await this.lockUser(manager, email))!;
+    if (!user.email_confirmed_at) {
+      // A stranger could have signed up with this email: his password and links must not work
+      const now = new Date();
+      await manager.update(User, user.id, {
+        email_confirmed_at: now,
+        password_hash: null,
+      });
+      await manager.update(
+        UserToken,
+        { user_id: user.id, expires_at: MoreThan(now) },
+        { expires_at: now },
+      );
+    }
+    return user.id;
+  }
+
+  private async createWithoutEmail(manager: EntityManager): Promise<number> {
+    const { identifiers } = await manager.insert(User, { email: null });
+    return identifiers[0].id as number;
   }
 
   // 403, not 401: the visitor is still logged in

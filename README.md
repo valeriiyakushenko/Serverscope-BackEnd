@@ -64,7 +64,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
 
-**Website accounts.** They are separate from developer accounts. A visitor signs up with an email and a password and can log in after opening the link from a letter. The session is an `HttpOnly`, `SameSite=Lax` cookie. The database stores only SHA-256 hashes of session and letter codes. Links work once: 24 hours to confirm an email, 1 hour to set a new password, which also closes other sessions. Sign-up, "send again" and "forgot password" answer the same whether the address has an account or not, and one address gets at most 3 letters per hour. An account whose email is not confirmed is deleted by the first sign-up after 7 days. Requests that change something are accepted only with the `Origin` of the website.
+**Website accounts.** They are separate from developer accounts. A visitor signs up with an email and a password and can log in after opening the link from a letter. The session is an `HttpOnly`, `SameSite=Lax` cookie. The database stores only SHA-256 hashes of session and letter codes. Links work once: 24 hours to confirm an email, 1 hour to set a new password, which also closes other sessions. Login through Steam (OpenID 2.0), Google and Discord (OAuth 2.0 with PKCE) needs no password: an email that the service has confirmed opens the account with the same confirmed email, and their tokens are not stored. Sign-up, "send again" and "forgot password" answer the same whether the address has an account or not, and one address gets at most 3 letters per hour. An account whose email is not confirmed is deleted by the first sign-up after 7 days. Requests that change something are accepted only with the `Origin` of the website.
 
 **Rate limiting.** It is a token bucket in Redis. One Lua script reads, refills and spends the bucket atomically, so parallel requests cannot overspend it. Every answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. A request over the limit gets `429` with `Retry-After`.
 
@@ -138,6 +138,7 @@ A local run never migrates the database on its own. Migrations run on start only
 | `JWT_SECRET` | yes | — | signs developer tokens; the app does not start without it |
 | `SITE_URL` | for accounts | `http://localhost:5173` | the website's address: links in letters and the allowed `Origin` |
 | `RESEND_API_KEY`, `MAIL_FROM` | for accounts | — | letters through [Resend](https://resend.com). Without them a local run prints letters to the console, and production answers `503` to sign-up |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | no | — | login through Google and Discord. Without its keys the service answers `503`; Steam needs none |
 
 </details>
 
@@ -180,7 +181,7 @@ src/
   farms/            addresses that are not counted and the reasons
   geo/              country and continent of an IP address
   health/           /health
-  users/            /auth and /me: website accounts, sessions, letters, favorite servers
+  users/            /auth and /me: website accounts, sessions, letters, login through other services, favorite servers
   webhooks/         /v1/webhooks, delivery queue, signature
   common/           Redis cache, error filter, id validation
   migrations/       tables of developers, API keys, webhooks and website accounts

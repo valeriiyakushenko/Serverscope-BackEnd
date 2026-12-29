@@ -1,6 +1,7 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { PROVIDERS, type Provider } from '../user-login.entity';
 
 const IsNewPassword = () =>
   applyDecorators(
@@ -57,7 +58,32 @@ export class DeleteUserDto {
   password: string;
 }
 
+export class LoginUrlDto {
+  @ApiProperty({ example: 'https://steamcommunity.com/openid/login?...' })
+  url: string;
+}
+
+export class LoginMethodDto {
+  @ApiProperty({ enum: PROVIDERS })
+  provider: Provider;
+
+  @ApiProperty({
+    description: 'SteamID, Google email or Discord name',
+    example: '76561197960287930',
+  })
+  label: string;
+}
+
 export class MeDto {
+  @ApiProperty({ example: 1 })
+  id: number;
+
   @ApiProperty({ type: String, nullable: true, example: 'player@example.com' })
   email: string | null;
+
+  @ApiProperty({ description: 'false: logs in only through other services' })
+  hasPassword: boolean;
+
+  @ApiProperty({ type: [LoginMethodDto] })
+  logins: LoginMethodDto[];
 }

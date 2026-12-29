@@ -43,8 +43,8 @@ export class MeController {
   @Get()
   @ApiOperation({ summary: 'The visitor who is logged in' })
   @ApiOkResponse({ type: MeDto })
-  getMe(@Req() request: Request): MeDto {
-    return { email: (request['user'] as User).email };
+  getMe(@Req() request: Request): Promise<MeDto> {
+    return this.usersService.describe(request['user'] as User);
   }
 
   @Post('password')

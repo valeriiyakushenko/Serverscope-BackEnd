@@ -5,12 +5,19 @@ import { FavoritesController } from './favorites.controller';
 import { FavoritesService } from './favorites.service';
 import { MailService } from './mail.service';
 import { MeController } from './me.controller';
+import { SocialLoginController } from './social-login.controller';
+import { SocialLoginService } from './social-login.service';
 import { UsersAuthController } from './users-auth.controller';
 import { UsersService } from './users.service';
 
 @Module({
   imports: [DevelopersModule, ServersModule], // rate limits, favorite servers
-  controllers: [UsersAuthController, MeController, FavoritesController],
-  providers: [UsersService, MailService, FavoritesService],
+  controllers: [
+    UsersAuthController,
+    SocialLoginController,
+    MeController,
+    FavoritesController,
+  ],
+  providers: [UsersService, SocialLoginService, MailService, FavoritesService],
 })
 export class UsersModule {}
