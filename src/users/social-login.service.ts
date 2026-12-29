@@ -59,6 +59,8 @@ export interface Identity {
 export type CallbackQuery = Record<string, unknown>;
 
 export class LoginCancelled extends Error {}
+// This login already opens another account
+export class LoginTaken extends Error {}
 
 const random = () => randomBytes(32).toString('base64url');
 const isText = (value: unknown): value is string =>

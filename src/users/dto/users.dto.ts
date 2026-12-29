@@ -1,6 +1,13 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsEmail,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { PROVIDERS, type Provider } from '../user-login.entity';
 
 const IsNewPassword = () =>
@@ -53,9 +60,30 @@ export class ChangePasswordDto {
 }
 
 export class DeleteUserDto {
-  @ApiProperty({ example: 'StrongPass123!' })
+  @ApiPropertyOptional({
+    description: 'Required if the account has a password',
+    example: 'StrongPass123!',
+  })
+  @IsOptional()
   @IsString()
-  password: string;
+  password?: string;
+
+  @ApiPropertyOptional({
+    description: 'Required if the account has no password: the word DELETE',
+    example: 'DELETE',
+  })
+  @IsOptional()
+  @IsString()
+  confirm?: string;
+}
+
+export class StartLoginDto {
+  @ApiPropertyOptional({
+    description: 'Add the login to the account of the visitor',
+  })
+  @IsOptional()
+  @IsBoolean()
+  connect?: boolean;
 }
 
 export class LoginUrlDto {

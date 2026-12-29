@@ -28,7 +28,7 @@ export class UserToken {
   @Column({ type: 'varchar' })
   purpose: LetterPurpose;
 
-  // An address that is not in the account yet: it gets there when its owner opens the link
+  // The address of a letter about adding an email. It gets into the account when its owner opens the link.
   @Column({ type: 'varchar', nullable: true })
   email: string | null;
 

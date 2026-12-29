@@ -1,19 +1,20 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
   HttpStatus,
-  Param,
-  ParseEnumPipe,
   Post,
   Query,
   Req,
   Res,
+  UnauthorizedException,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  ApiBadRequestResponse,
   ApiForbiddenResponse,
   ApiFoundResponse,
   ApiNotFoundResponse,
@@ -23,14 +24,16 @@ import {
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
   RateLimitGuard,
   RateLimitTier,
 } from '../developers/guards/rate-limit.guard';
-import { LoginUrlDto } from './dto/users.dto';
+import { LoginUrlDto, StartLoginDto } from './dto/users.dto';
 import { OwnSiteGuard } from './guards/own-site.guard';
+import { findVisitor } from './guards/session.guard';
 import {
   clearLoginCookie,
   readLoginCookie,
@@ -40,14 +43,9 @@ import { siteOrigin } from './mail.service';
 import { setSessionCookie } from './session-cookie';
 import { SocialLoginFilter } from './social-login.filter';
 import { SocialLoginService, type CallbackQuery } from './social-login.service';
+import { ProviderParam } from './provider-param';
 import { PROVIDERS, type Provider } from './user-login.entity';
 import { UsersService } from './users.service';
-
-const ProviderParam = () =>
-  Param(
-    'provider',
-    new ParseEnumPipe(PROVIDERS, { errorHttpStatusCode: HttpStatus.NOT_FOUND }),
-  );
 
 @ApiTags('auth')
 @ApiParam({ name: 'provider', enum: PROVIDERS })
@@ -66,19 +64,30 @@ export class SocialLoginController {
   @ApiOperation({
     summary: 'Start the login through Steam, Google or Discord',
     description:
-      'Returns the page to send the visitor to and sets a cookie for 10 minutes.',
+      'Returns the page to send the visitor to and sets a cookie for 10 minutes. ' +
+      'With connect the login is added to the account of the visitor, who must be logged in.',
   })
   @ApiOkResponse({ type: LoginUrlDto })
+  @ApiBadRequestResponse({ description: 'Invalid body' })
+  @ApiUnauthorizedResponse({ description: 'connect without a session' })
   @ApiForbiddenResponse({ description: 'The request is not from the website' })
   @ApiNotFoundResponse({ description: 'Unknown service' })
   @ApiTooManyRequestsResponse({ description: 'Too many attempts from this IP' })
   @ApiServiceUnavailableResponse({ description: 'The service is not set up' })
-  start(
+  async start(
     @ProviderParam() provider: Provider,
+    @Body() dto: StartLoginDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): LoginUrlDto {
+  ): Promise<LoginUrlDto> {
+    let connectTo: number | null = null;
+    if (dto.connect) {
+      const user = await findVisitor(this.usersService, request, response);
+      if (!user) throw new UnauthorizedException('Not logged in');
+      connectTo = user.id;
+    }
     const { url, secrets } = this.socialLogin.start(provider);
-    setLoginCookie(response, provider, secrets);
+    setLoginCookie(response, provider, { ...secrets, connectTo });
     return { url };
   }
 
@@ -87,11 +96,14 @@ export class SocialLoginController {
   @UseFilters(SocialLoginFilter)
   @ApiOperation({
     summary: 'The service sends the visitor back here',
-    description: 'Logs in, and creates the account at the first login.',
+    description:
+      'Logs in, and creates the account at the first login. ' +
+      'After a start with connect adds the login to the account instead.',
   })
   @ApiFoundResponse({
     description:
-      'To /login, or to /login?error=cancelled|failed&provider=... without a session',
+      'To /login, or to /login?error=cancelled|failed&provider=... without a session. ' +
+      'After a start with connect: to /account, or to /account?error=cancelled|failed|taken&provider=...',
   })
   async callback(
     @ProviderParam() provider: Provider,
@@ -102,7 +114,16 @@ export class SocialLoginController {
     const secrets = readLoginCookie(request, provider);
     clearLoginCookie(response);
     const identity = await this.socialLogin.finish(provider, query, secrets);
-    setSessionCookie(response, await this.usersService.loginWith(identity));
-    response.redirect(`${siteOrigin(this.config)}/login`);
+    const connectTo = secrets?.connectTo;
+    if (connectTo) {
+      // someone else could have logged in here since the start
+      const user = await findVisitor(this.usersService, request, response);
+      if (user?.id !== connectTo) throw new Error('the visitor has logged out');
+      await this.usersService.connect(connectTo, identity);
+    } else {
+      setSessionCookie(response, await this.usersService.loginWith(identity));
+    }
+    const page = connectTo ? '/account' : '/login';
+    response.redirect(`${siteOrigin(this.config)}${page}`);
   }
 }

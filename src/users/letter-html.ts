@@ -1,7 +1,7 @@
 export interface LetterContent {
   title: string;
   intro: string;
-  button: string;
+  button?: string; // only in a letter with a link
   note: string;
 }
 
@@ -19,6 +19,13 @@ export function letterHtml(
   { title, intro, button, note }: LetterContent,
   link: string,
 ): string {
+  const linkHtml = `
+    <table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr>
+      <td bgcolor="${LIME}" style="background:${LIME};border-radius:22px">
+        <a href="${link}" style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:600;color:#000000;text-decoration:none">${button}</a>
+      </td></tr></table>
+    <p style="margin:24px 0 0;font-size:13px;line-height:1.5;font-weight:400;color:${SOFT}">Button does not work? Open this link:<br>
+      <a href="${link}" style="color:${LIME};word-break:break-all">${link}</a></p>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -34,13 +41,7 @@ export function letterHtml(
   <tr><td align="center" style="padding-bottom:20px;font-size:20px;font-weight:600;color:${TEXT}">Serverscope</td></tr>
   <tr><td bgcolor="${CARD}" style="background:${CARD};border:1px solid ${LINE};border-radius:20px;padding:32px 28px;text-align:center">
     <h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;font-weight:600;color:${TEXT}">${title}</h1>
-    <p style="margin:0 0 24px;font-size:16px;line-height:1.5;font-weight:400;color:${SOFT}">${intro}</p>
-    <table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr>
-      <td bgcolor="${LIME}" style="background:${LIME};border-radius:22px">
-        <a href="${link}" style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:600;color:#000000;text-decoration:none">${button}</a>
-      </td></tr></table>
-    <p style="margin:24px 0 0;font-size:13px;line-height:1.5;font-weight:400;color:${SOFT}">Button does not work? Open this link:<br>
-      <a href="${link}" style="color:${LIME};word-break:break-all">${link}</a></p>
+    <p style="margin:0${link && ' 0 24px'};font-size:16px;line-height:1.5;font-weight:400;color:${SOFT}">${intro}</p>${link && linkHtml}
   </td></tr>
   <tr><td align="center" style="padding:20px 16px 0;font-size:13px;line-height:1.5;font-weight:400;color:${SOFT}">${note}</td></tr>
   </table>

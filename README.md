@@ -58,13 +58,15 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `POST`, `GET /v1/keys`, `DELETE /v1/keys/:id` | issue, list and revoke API keys |
 | `POST`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id` | subscribe a URL to events, with an API key |
 | `POST /auth/register`, `/confirm`, `/resend`, `/login`, `/logout`, `/forgot`, `/reset` | website only: account of a visitor, session cookie for 30 days |
+| `POST /auth/:provider/start`, `GET /auth/:provider/callback` | website only: login through `steam`, `google` or `discord` |
 | `GET`, `DELETE /me`, `POST /me/password` | website only: the visitor who is logged in |
+| `POST /me/email`, `DELETE /me/logins/:provider` | website only: add an email, disconnect Steam, Google or Discord |
 | `GET /me/favorites`, `PUT`, `DELETE /me/favorites/:serverId` | website only: favorite servers of the visitor, up to 100 |
 | `GET /health` | state of the database and Redis, no key needed |
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
 
-**Website accounts.** They are separate from developer accounts. A visitor signs up with an email and a password and can log in after opening the link from a letter. The session is an `HttpOnly`, `SameSite=Lax` cookie. The database stores only SHA-256 hashes of session and letter codes. Links work once: 24 hours to confirm an email, 1 hour to set a new password, which also closes other sessions. Login through Steam (OpenID 2.0), Google and Discord (OAuth 2.0 with PKCE) needs no password: an email that the service has confirmed opens the account with the same confirmed email, and their tokens are not stored. Sign-up, "send again" and "forgot password" answer the same whether the address has an account or not, and one address gets at most 3 letters per hour. An account whose email is not confirmed is deleted by the first sign-up after 7 days. Requests that change something are accepted only with the `Origin` of the website.
+**Website accounts.** They are separate from developer accounts. A visitor signs up with an email and a password and can log in after opening the link from a letter. The session is an `HttpOnly`, `SameSite=Lax` cookie. The database stores only SHA-256 hashes of session and letter codes. Links work once: 24 hours to confirm an email, 1 hour to set a new password, which also closes other sessions. Login through Steam (OpenID 2.0), Google and Discord (OAuth 2.0 with PKCE) needs no password: an email that the service has confirmed opens the account with the same confirmed email, and their tokens are not stored. A visitor who is logged in can connect and disconnect these logins, and add an email to an account without one; the only way to log in cannot be removed. Sign-up, "send again" and "forgot password" answer the same whether the address has an account or not, and one address gets at most 3 letters per hour. An account whose email is not confirmed is deleted by the first sign-up after 7 days. Requests that change something are accepted only with the `Origin` of the website.
 
 **Rate limiting.** It is a token bucket in Redis. One Lua script reads, refills and spends the bucket atomically, so parallel requests cannot overspend it. Every answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. A request over the limit gets `429` with `Retry-After`.
 
@@ -74,7 +76,7 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | key, `pro` / `enterprise` | 1500 / 3000 | 50 / 100 per second | defined, not issued yet |
 | IP, `site` | 300 | 10 per second | website routes, `/health` and `/v1/keys` |
 | IP, `auth` | 5 | 5 per minute | register and login of developers, and account routes with a password or a code, against password guessing |
-| IP, `letter` | 10 | 1 per hour | `/auth/register`, `/resend` and `/forgot`: they send an email |
+| IP, `letter` | 10 | 1 per hour | `/auth/register`, `/resend`, `/forgot` and `POST /me/email`: they send an email |
 
 All keys of one developer share one bucket, so switching keys does not raise the limit. A developer can have up to 5 active keys; the sixth gets `409` until one is revoked.
 

@@ -89,6 +89,9 @@ class MemoryDb {
       this.of(entity).filter((row) => matches(row, where)),
     );
   }
+  findBy(entity: unknown, where: Row) {
+    return this.find(entity, { where });
+  }
   async existsBy(entity: unknown, where: Where) {
     return (await this.countBy(entity, where)) > 0;
   }
@@ -193,7 +196,7 @@ describe('accounts', () => {
       const { to, text } = JSON.parse(
         (init as { body: string }).body,
       ) as Record<string, string>;
-      const [, page, code] = /site\.test(\/[\w-]+)#([\w-]+)/.exec(text)!;
+      const [, page, code] = /site\.test(\/[\w-]+)#([\w-]+)/.exec(text) ?? [];
       return { to, page, code };
     });
   const lastCode = () => letters().at(-1)!.code;
@@ -511,9 +514,12 @@ describe('accounts', () => {
     await signUp();
     const cookie = await logIn();
     await send('delete', '/me', cookie).send({ password: 'x' }).expect(403);
+    for (const body of [{}, { password: null }, { confirm: 'DELETE' }]) {
+      await send('delete', '/me', cookie).send(body).expect(400);
+    }
     expect(db.of(User)).toHaveLength(1);
     const res = await send('delete', '/me', cookie)
-      .send({ password: PASSWORD })
+      .send({ password: PASSWORD, confirm: null })
       .expect(204);
     expect(res.headers['set-cookie'][0]).toMatch(/^session=;/);
     expect(db.of(User)).toHaveLength(0);
@@ -616,8 +622,10 @@ describe('accounts', () => {
       );
     });
 
-    const start = async (provider: Provider) => {
-      const res = await post(`/auth/${provider}/start`).expect(200);
+    const start = async (provider: Provider, body = {}, session = '') => {
+      const res = await post(`/auth/${provider}/start`, body, session).expect(
+        200,
+      );
       const { url } = res.body as { url: string };
       const cookie = res.headers['set-cookie'][0];
       return { url: new URL(url), cookie, pair: cookie.split(';')[0] };
@@ -917,6 +925,260 @@ describe('accounts', () => {
       expectFailed(await comeBack('steam'), 'steam');
     });
 
+    describe('in the account', () => {
+      const ACCOUNT = `${SITE}/account`;
+      const OTHER = 'other@example.com';
+
+      const logInWith = async (provider: Provider) =>
+        sessionOf(await comeBack(provider))!;
+      const connect = async (
+        provider: Provider,
+        session: string,
+        sessionThen = session,
+      ) => {
+        const { url, pair } = await start(provider, { connect: true }, session);
+        const query = answerTo(provider, url);
+        return callback(provider, query, `${pair}; ${sessionThen}`);
+      };
+      const disconnect = (provider: string, session: string) =>
+        send('delete', `/me/logins/${provider}`, session).send();
+      const addEmail = (session: string, email = EMAIL) =>
+        post('/me/email', { email }, session);
+      const mails = () =>
+        fetchMock.mock.calls
+          .filter(([url]) => url === 'https://api.resend.com/emails')
+          .map(
+            ([, init]) =>
+              JSON.parse((init as { body: string }).body) as {
+                to: string;
+                text: string;
+                html: string;
+              },
+          );
+      const lastLink = () => /#([\w-]+)/.exec(mails().at(-1)!.text)?.[1];
+      const loginsOf = async (session: string) =>
+        (
+          (await me(session).expect(200)).body as {
+            logins: { provider: string }[];
+          }
+        ).logins.map(({ provider }) => provider);
+
+      it('connects another service to the same account', async () => {
+        const session = await logInWith('steam');
+        const res = await connect('google', session);
+        expect(res.headers.location).toBe(ACCOUNT);
+        expect(sessionOf(res)).toBeUndefined();
+        expect(await loginsOf(session)).toEqual(['steam', 'google']);
+        expect(db.of(User)).toHaveLength(1);
+        expect(await enter('google')).toMatchObject({ id: 1, email: null });
+      });
+
+      it('connecting the same login again changes nothing', async () => {
+        const session = await logInWith('steam');
+        expect((await connect('steam', session)).headers.location).toBe(
+          ACCOUNT,
+        );
+        expect(db.of(UserLogin)).toHaveLength(1);
+      });
+
+      it('another account of the same service replaces the first', async () => {
+        const session = await logInWith('google');
+        claims = { sub: 'g2' };
+        await connect('google', session);
+        expect(db.of(UserLogin).map((row) => row.provider_id)).toEqual(['g2']);
+      });
+
+      it('does not take a login from another account', async () => {
+        await logInWith('steam');
+        const session = await logInWith('google');
+        const res = await connect('steam', session);
+        expect(res.headers.location).toBe(
+          `${ACCOUNT}?error=taken&provider=steam`,
+        );
+        expect(await loginsOf(session)).toEqual(['google']);
+        expect(db.of(User)).toHaveLength(2);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('connects only to the visitor who has started it', async () => {
+        const first = await logInWith('steam');
+        const second = await logInWith('google');
+        for (const sessionThen of ['', second]) {
+          const res = await connect('discord', first, sessionThen);
+          expect(res.headers.location).toBe(
+            `${ACCOUNT}?error=failed&provider=discord`,
+          );
+        }
+        expect(db.of(UserLogin)).toHaveLength(2);
+      });
+
+      it('comes back to the account after a refusal and over the limit', async () => {
+        const session = await logInWith('steam');
+        const { url, pair } = await start('google', { connect: true }, session);
+        const { state } = answerTo('google', url);
+        const query = { state, error: 'access_denied' };
+        const cookies = `${pair}; ${session}`;
+        const refused = await callback('google', query, cookies);
+        expect(refused.headers.location).toBe(
+          `${ACCOUNT}?error=cancelled&provider=google`,
+        );
+        redis.eval.mockResolvedValue([0, 0, 5, 5]);
+        const limited = await callback('google', query, cookies);
+        expect(limited.headers.location).toBe(
+          `${ACCOUNT}?error=failed&provider=google`,
+        );
+      });
+
+      it('needs a session to connect, and a boolean', async () => {
+        const res = await post('/auth/steam/start', { connect: true });
+        expect(res.status).toBe(401);
+        expect(res.headers['set-cookie']).toBeUndefined();
+        await post('/auth/steam/start', { connect: 'yes' }).expect(400);
+        await send('post', '/auth/steam/start').expect(200); // no body at all
+      });
+
+      it('keeps the only way to log in without an email', async () => {
+        const session = await logInWith('steam');
+        await disconnect('steam', session).expect(409);
+        await disconnect('google', session).expect(204); // was not connected
+        expect(await loginsOf(session)).toEqual(['steam']);
+
+        await connect('google', session);
+        await disconnect('steam', session).expect(204);
+        await disconnect('steam', session).expect(204);
+        await disconnect('google', session).expect(409);
+        expect(await loginsOf(session)).toEqual(['google']);
+      });
+
+      it('with an email any login can be disconnected', async () => {
+        const session = await logInWith('google');
+        await disconnect('google', session).expect(204);
+        expect(await loginsOf(session)).toEqual([]);
+        await disconnect('github', session).expect(404);
+        await disconnect('google', '').expect(401);
+      });
+
+      it('adds an email after the link from the letter', async () => {
+        const session = await logInWith('steam');
+        await addEmail(session, 'Player@Example.com').expect(204);
+        expect(mails()).toHaveLength(1);
+        expect(mails()[0]).toMatchObject({ to: EMAIL });
+        expect(mails()[0].text).toContain(`${SITE}/confirm-email#`);
+        expect((await me(session)).body).toMatchObject({ email: null });
+
+        const token = lastLink();
+        await post('/auth/reset', { token, password: PASSWORD }).expect(410);
+        await post('/auth/confirm', { token }).expect(204);
+        await post('/auth/confirm', { token }).expect(410);
+        expect((await me(session)).body).toMatchObject({
+          id: 1,
+          email: EMAIL,
+          hasPassword: false,
+        });
+        await addEmail(session, OTHER).expect(409);
+        expect(mails()).toHaveLength(1);
+        await disconnect('steam', session).expect(204);
+      });
+
+      it('a taken address gets a letter without a link, the answer is the same', async () => {
+        await signUp();
+        const session = await logInWith('steam');
+        const res = await addEmail(session).expect(204);
+        expect(res.text).toBe('');
+        const { to, text, html } = mails().at(-1)!;
+        expect(to).toBe(EMAIL);
+        expect(text).toContain('already belongs to another one');
+        for (const body of [text, html]) {
+          expect(body).not.toMatch(/http|#[\w-]{43}|<a |undefined/);
+        }
+        expect((await me(session)).body).toMatchObject({ email: null });
+      });
+
+      it('the link does not work if the address was taken meanwhile', async () => {
+        const session = await logInWith('steam');
+        await addEmail(session);
+        const token = lastLink();
+        await enter('google');
+        await post('/auth/confirm', { token }).expect(410);
+        expect((await me(session)).body).toMatchObject({ email: null });
+        expect(db.of(User)).toHaveLength(2);
+      });
+
+      it('only the first of two links adds its address', async () => {
+        const session = await logInWith('steam');
+        await addEmail(session);
+        const first = lastLink();
+        await addEmail(session, OTHER);
+        await post('/auth/confirm', { token: lastLink() }).expect(204);
+        await post('/auth/confirm', { token: first }).expect(410);
+        expect((await me(session)).body).toMatchObject({ email: OTHER });
+      });
+
+      it('a sign-up that nobody confirmed does not hold the address', async () => {
+        await post('/auth/register', { email: EMAIL, password: PASSWORD });
+        const session = await logInWith('steam');
+        await addEmail(session);
+        await post('/auth/confirm', { token: lastLink() }).expect(204);
+        expect(db.of(User)).toHaveLength(1);
+        expect((await me(session)).body).toMatchObject({ id: 2, email: EMAIL });
+        await post('/auth/login', { email: EMAIL, password: PASSWORD }).expect(
+          401,
+        );
+      });
+
+      it.each([
+        ['free', false],
+        ['taken', true],
+      ])(
+        'a %s address gets at most 3 per hour, its owner keeps his own',
+        async (_, isTaken) => {
+          if (isTaken) await signUp();
+          const before = mails().length;
+          const sessions = [await logInWith('steam')];
+          discordUser = { verified: false };
+          sessions.push(await logInWith('discord'));
+          for (const session of [...sessions, ...sessions]) {
+            await addEmail(session).expect(204);
+          }
+          expect(mails()).toHaveLength(before + 3);
+          await addEmail(sessions[0], OTHER).expect(204);
+          expect(mails()).toHaveLength(before + 4);
+          await post('/auth/forgot', { email: EMAIL });
+          expect(mails()).toHaveLength(before + (isTaken ? 5 : 4));
+        },
+      );
+
+      it('adding an email needs a session, an address and the mail service', async () => {
+        await addEmail('').expect(401);
+        const session = await logInWith('steam');
+        for (const body of [{}, { email: 'x' }, { email: null }]) {
+          await post('/me/email', body, session).expect(400);
+        }
+        process.env.NODE_ENV = 'production';
+        settings.RESEND_API_KEY = '';
+        await addEmail(session).expect(503);
+        expect(db.of(UserToken)).toHaveLength(0);
+      });
+
+      it('without a password deletes the account by the word DELETE', async () => {
+        const session = await logInWith('steam');
+        for (const body of [
+          {},
+          { confirm: 'delete' },
+          { confirm: null },
+          { password: 'DELETE' },
+        ]) {
+          await send('delete', '/me', session).send(body).expect(400);
+        }
+        expect(db.of(User)).toHaveLength(1);
+        const res = await send('delete', '/me', session)
+          .send({ confirm: 'DELETE' })
+          .expect(204);
+        expect(res.headers['set-cookie'][0]).toMatch(/^session=;/);
+        expect(db.of(User)).toHaveLength(0);
+      });
+    });
+
     it('without its keys only that service answers 503', async () => {
       settings.GOOGLE_CLIENT_SECRET = '';
       await post('/auth/google/start').expect(503);
@@ -949,6 +1211,8 @@ describe('accounts', () => {
       ['post', '/auth/forgot', 'letter'],
       ['post', '/auth/reset', 'auth'],
       ['post', '/me/password', 'auth'],
+      ['post', '/me/email', 'letter'],
+      ['delete', '/me/logins/steam', 'site'],
       ['delete', '/me', 'auth'],
     ] as const;
 

@@ -12,10 +12,14 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
@@ -25,10 +29,17 @@ import {
   RateLimitGuard,
   RateLimitTier,
 } from '../developers/guards/rate-limit.guard';
-import { ChangePasswordDto, DeleteUserDto, MeDto } from './dto/users.dto';
+import {
+  ChangePasswordDto,
+  DeleteUserDto,
+  EmailDto,
+  MeDto,
+} from './dto/users.dto';
 import { OwnSiteGuard } from './guards/own-site.guard';
 import { SessionGuard } from './guards/session.guard';
+import { ProviderParam } from './provider-param';
 import { clearSessionCookie, readSessionCookie } from './session-cookie';
+import { PROVIDERS, type Provider } from './user-login.entity';
 import type { User } from './user.entity';
 import { UsersService } from './users.service';
 
@@ -66,10 +77,51 @@ export class MeController {
     );
   }
 
+  @Post('email')
+  @RateLimitTier('letter')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Add an email to an account without one',
+    description:
+      'Sends a link to the address, and the email is added when it is opened. ' +
+      'The answer is the same if the address has another account: its letter has no link. ' +
+      'An address gets at most 3 such letters per hour.',
+  })
+  @ApiNoContentResponse({ description: 'Check the mailbox' })
+  @ApiBadRequestResponse({ description: 'Invalid body' })
+  @ApiConflictResponse({ description: 'The account already has an email' })
+  @ApiServiceUnavailableResponse({ description: 'Mail is not set up' })
+  addEmail(@Req() request: Request, @Body() dto: EmailDto): Promise<void> {
+    return this.usersService.addEmail(request['user'] as User, dto.email);
+  }
+
+  @Delete('logins/:provider')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Disconnect Steam, Google or Discord',
+    description: 'Not an error if it is not connected.',
+  })
+  @ApiParam({ name: 'provider', enum: PROVIDERS })
+  @ApiNoContentResponse({ description: 'The service is not connected' })
+  @ApiNotFoundResponse({ description: 'Unknown service' })
+  @ApiConflictResponse({
+    description: 'The only way to log in to an account without an email',
+  })
+  disconnect(
+    @Req() request: Request,
+    @ProviderParam() provider: Provider,
+  ): Promise<void> {
+    return this.usersService.disconnect(request['user'] as User, provider);
+  }
+
   @Delete()
   @RateLimitTier('auth')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete the account and all its data' })
+  @ApiOperation({
+    summary: 'Delete the account and all its data',
+    description:
+      'Needs the password, or the word DELETE in confirm if there is none.',
+  })
   @ApiNoContentResponse({ description: 'The account is deleted' })
   @ApiBadRequestResponse({ description: 'Invalid body' })
   @ApiForbiddenResponse({ description: 'Wrong password' })
@@ -78,7 +130,7 @@ export class MeController {
     @Body() dto: DeleteUserDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    await this.usersService.remove(request['user'] as User, dto.password);
+    await this.usersService.remove(request['user'] as User, dto);
     clearSessionCookie(response);
   }
 }
