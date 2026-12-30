@@ -11,6 +11,8 @@ const LINE = '#2a2a2a';
 const TEXT = '#ffffff';
 const SOFT = '#a3a5a6';
 const LIME = '#D5FE64';
+// The same address in every letter: it must not tell who opened one
+const LOGO = 'https://serverscope.org/logo-email.png';
 
 // Tables and inline styles only: mail programs drop <style>, flex and web fonts.
 // The texts are our own constants and the link is a URL with a base64url code,
@@ -38,6 +40,8 @@ export function letterHtml(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${PAGE}" style="background:${PAGE}">
 <tr><td align="center" style="padding:32px 12px;font-family:Inter,Arial,Helvetica,sans-serif">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px">
+  <tr><td align="center" style="padding-bottom:10px">
+    <img src="${LOGO}" width="48" height="48" alt="" style="display:block;margin:0 auto;border:0"></td></tr>
   <tr><td align="center" style="padding-bottom:20px;font-size:20px;font-weight:600;color:${TEXT}">Serverscope</td></tr>
   <tr><td bgcolor="${CARD}" style="background:${CARD};border:1px solid ${LINE};border-radius:20px;padding:32px 28px;text-align:center">
     <h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;font-weight:600;color:${TEXT}">${title}</h1>
