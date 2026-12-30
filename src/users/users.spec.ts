@@ -19,6 +19,7 @@ import { UsersAuthController } from './users-auth.controller';
 import { UsersService } from './users.service';
 
 const SITE = 'https://site.test';
+const LOGO = 'https://serverscope.org/logo-email.png';
 const EMAIL = 'player@example.com';
 const PASSWORD = 'first-password';
 const MINUTE = 60_000;
@@ -269,11 +270,15 @@ describe('accounts', () => {
       >;
       const link = `${SITE}${page}#${lastCode()}`;
       expect(text.match(/https?:\S+/g)).toEqual([link]);
-      // the button, the link under it and its visible text; nothing else to load
-      expect(html.match(/https?:[^"<\s]+/g)).toEqual([link, link, link]);
+      // the logo, then the button, the link under it and its visible text
+      expect(html.match(/https?:[^"<\s]+/g)).toEqual([LOGO, link, link, link]);
       expect(html).toContain(`>${button}</a>`);
       expect(html).toContain(`>${link}</a>`);
-      expect(html).not.toMatch(/<img|<style|<link|url\(|undefined/);
+      // nothing to load but the logo, whose address is the same for everyone
+      expect(html.match(/<img[^>]*>/g)).toEqual([
+        expect.stringContaining(`src="${LOGO}" width="48" height="48" alt=""`),
+      ]);
+      expect(html).not.toMatch(/<style|<link|url\(|undefined/);
     },
   );
 
@@ -1088,7 +1093,7 @@ describe('accounts', () => {
         const { to, text, html } = mails().at(-1)!;
         expect(to).toBe(EMAIL);
         expect(text).toContain('already belongs to another one');
-        for (const body of [text, html]) {
+        for (const body of [text, html.replace(LOGO, '')]) {
           expect(body).not.toMatch(/http|#[\w-]{43}|<a |undefined/);
         }
         expect((await me(session)).body).toMatchObject({ email: null });
