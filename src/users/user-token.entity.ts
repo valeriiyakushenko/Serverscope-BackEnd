@@ -28,6 +28,10 @@ export class UserToken {
   @Column({ type: 'varchar' })
   purpose: LetterPurpose;
 
+  // The address of a letter about adding an email. It gets into the account when its owner opens the link.
+  @Column({ type: 'varchar', nullable: true })
+  email: string | null;
+
   @Column({ type: 'timestamptz' })
   expires_at: Date;
 

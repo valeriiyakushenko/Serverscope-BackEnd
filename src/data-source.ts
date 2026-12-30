@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import * as dotenv from 'dotenv';
 import { ApiKey } from './developers/api-key.entity';
 import { Developer } from './developers/developer.entity';
+import { UserLogin } from './users/user-login.entity';
 import { UserSession } from './users/user-session.entity';
 import { UserToken } from './users/user-token.entity';
 import { UserFavorite } from './users/user-favorite.entity';
@@ -26,6 +27,7 @@ export const AppDataSource = new DataSource({
     UserSession,
     UserToken,
     UserFavorite,
+    UserLogin,
   ],
   migrations: ['src/migrations/*.ts'],
   synchronize: false,

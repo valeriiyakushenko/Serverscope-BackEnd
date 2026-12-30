@@ -5,19 +5,25 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { letterHtml, type LetterContent } from './letter-html';
-import type { LetterPurpose } from './user-token.entity';
 
 const TIMEOUT_MS = 10_000;
 const REPLY_TO = 'contact@serverscope.org'; // the sender's address takes no mail
 const LOCAL_SITE = 'http://localhost:5173'; // the website's dev server
 
+// add: a new email for an account without one; taken: the same, but the email has its own account
+export type LetterKind = 'confirm' | 'reset' | 'add' | 'taken';
+
 interface Letter extends LetterContent {
-  page: string;
+  page?: string; // without it the letter has no link
   subject: string;
   text: (link: string) => string; // the note follows it
 }
 
-const LETTERS: Record<LetterPurpose, Letter> = {
+const TAKEN =
+  'You asked to add this email to a Serverscope account, but it already belongs to another one. ' +
+  'To use it here, log in to that account and delete it, then try again.';
+
+const LETTERS: Record<LetterKind, Letter> = {
   confirm: {
     page: '/confirm-email',
     subject: 'Confirm your email for Serverscope',
@@ -38,6 +44,23 @@ const LETTERS: Record<LetterPurpose, Letter> = {
       `There is a Serverscope account with this email.\n\nOpen this link to set a new password:\n${link}`,
     button: 'Set new password',
     note: 'The link works once, for 1 hour. If you did not ask for it, ignore this letter: nothing will change.',
+  },
+  add: {
+    page: '/confirm-email',
+    subject: 'Add this email to your Serverscope account',
+    title: 'Add this email',
+    intro: 'You asked to add this email to your Serverscope account.',
+    text: (link) =>
+      `You asked to add this email to your Serverscope account.\n\nOpen this link to finish:\n${link}`,
+    button: 'Add email',
+    note: 'The link works once, for 24 hours. If you did not ask for it, do not open the link: it would add your email to the account of another person.',
+  },
+  taken: {
+    subject: 'This email already has a Serverscope account',
+    title: 'This email is already used',
+    intro: TAKEN,
+    text: () => TAKEN,
+    note: 'If you did not ask for it, ignore this letter: nothing will change.',
   },
 };
 
@@ -65,11 +88,11 @@ export class MailService {
 
   // Never rejects: the visitor's answer must not depend on it.
   // Errors are logged without the link and the address.
-  async send(to: string, purpose: LetterPurpose, code: string): Promise<void> {
+  async send(to: string, kind: LetterKind, code: string): Promise<void> {
     try {
-      const letter = LETTERS[purpose];
+      const letter = LETTERS[kind];
       const { page, subject } = letter;
-      const link = `${siteOrigin(this.config)}${page}#${code}`;
+      const link = page ? `${siteOrigin(this.config)}${page}#${code}` : '';
       const text = `${letter.text(link)}\n\n${letter.note}\n`;
       const key = this.config.get<string>('RESEND_API_KEY');
       if (!key) {

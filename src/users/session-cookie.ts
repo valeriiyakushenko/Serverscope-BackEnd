@@ -3,7 +3,7 @@ import { SESSION_MS } from './users.service';
 
 const NAME = 'session';
 
-const options = (): CookieOptions => ({
+export const cookieOptions = (): CookieOptions => ({
   httpOnly: true,
   sameSite: 'lax',
   secure: process.env.NODE_ENV === 'production',
@@ -14,9 +14,9 @@ export function readSessionCookie(request: Request): string | undefined {
 }
 
 export function setSessionCookie(response: Response, code: string): void {
-  response.cookie(NAME, code, { ...options(), maxAge: SESSION_MS });
+  response.cookie(NAME, code, { ...cookieOptions(), maxAge: SESSION_MS });
 }
 
 export function clearSessionCookie(response: Response): void {
-  response.clearCookie(NAME, options());
+  response.clearCookie(NAME, cookieOptions());
 }
