@@ -62,6 +62,8 @@ The Worker is the only part that calls Steam and writes collected data. The Back
 | `GET`, `DELETE /me`, `POST /me/password` | website only: the visitor who is logged in |
 | `POST /me/email`, `DELETE /me/logins/:provider` | website only: add an email, disconnect Steam, Google or Discord |
 | `GET /me/favorites`, `PUT`, `DELETE /me/favorites/:serverId` | website only: favorite servers of the visitor, up to 100 |
+| `GET /pages`, `/pages/games`, `/pages/games/:appid`, `/pages/servers/:id` | website only: the page with its title, description and text, as HTML |
+| `GET /pages/sitemap.xml` | website only: the pages, the games and up to 100 best servers of each game |
 | `GET /health` | state of the database and Redis, no key needed |
 
 **API keys.** A developer registers, logs in and gets a JWT. With it they can issue keys of the form `ss_live_…`. A key is shown once: the database stores only its SHA-256 hash, and passwords are hashed with argon2. A revoked key gets 401 at once.
@@ -87,6 +89,8 @@ Everyone behind one Wi-Fi address shares one `site` bucket, and a server page ta
 **Response cache in Redis.** GET answers of the game and server routes are cached whole, with the request URL as the key. New data arrives every 15 minutes, and a collection ends about 2 minutes into its slot (at most 147 s on 10 Dec 2026). So every cached answer expires at minute 5 of the next slot (:05, :20, :35, :50), and stale data lives at most about 3 minutes after a collection. Limits are checked before the cache, so a cached answer still needs a valid key. Errors are not cached. The `X-Cache: HIT | MISS` header shows which one you got. A first rough check was made on 10 Dec 2026 from a laptop over a VPN to the server, with 187 ms per round trip. The median for a 7-day online chart went from 1078 ms to 378 ms with the cache, and the cached answer matched the uncached one byte for byte.
 
 **Works without Redis.** If Redis is down, every request is served from the database, without limits and without cache. `CACHE_ENABLED=false` turns the cache off on purpose, for load tests with and without it.
+
+**Pages with text.** Many bots do not run JavaScript and would see an empty page. So the nginx of the website asks `/pages` for the home page, the games and the servers. The API takes the current `index.html` of the website, puts the title, description, canonical address and text of the page into it, and answers 404 for a game or a server that does not exist. On 429, 5xx or no answer, nginx opens the plain `index.html`. Names of servers are chosen by strangers, so everything is escaped. A server gets `noindex` if it had players on fewer than 13 of the last 14 collected days, had fewer than 3 on average, or shows signs of invented players. When there is not enough data to tell, the page has no `noindex`.
 
 **Health check.** `GET /health` returns `{ status, database, redis }`. `ok` means both are up. `degraded` means Redis is down and the API works without cache and limits. If the database does not answer within 2 seconds, the status is `error` and the code is `503`.
 
@@ -139,6 +143,7 @@ A local run never migrates the database on its own. Migrations run on start only
 | `RATE_LIMIT_EXEMPT_IPS` | no | — | addresses without IP limits, for load tests |
 | `JWT_SECRET` | yes | — | signs developer tokens; the app does not start without it |
 | `SITE_URL` | for accounts | `http://localhost:5173` | the website's address: links in letters and the allowed `Origin` |
+| `SITE_INTERNAL_URL` | no | `SITE_URL` | where `/pages` takes the `index.html` of the website, e.g. its address in the local network |
 | `RESEND_API_KEY`, `MAIL_FROM` | for accounts | — | letters through [Resend](https://resend.com). Without them a local run prints letters to the console, and production answers `503` to sign-up |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | no | — | login through Google and Discord. Without its keys the service answers `503`; Steam needs none |
 

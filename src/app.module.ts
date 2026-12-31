@@ -17,6 +17,7 @@ import { UserSession } from './users/user-session.entity';
 import { UserToken } from './users/user-token.entity';
 import { UserFavorite } from './users/user-favorite.entity';
 import { User } from './users/user.entity';
+import { PagesModule } from './pages/pages.module';
 import { HealthController } from './health/health.controller';
 import { CreateDeveloperTables1794567555884 } from './migrations/1794567555884-CreateDeveloperTables';
 import { CreateWebhooks1797379200000 } from './migrations/1797379200000-CreateWebhooks';
@@ -74,6 +75,7 @@ import { CreateUserLogins1798582612660 } from './migrations/1798582612660-Create
     DevelopersModule,
     WebhooksModule,
     UsersModule,
+    PagesModule,
   ],
   controllers: [HealthController],
 })

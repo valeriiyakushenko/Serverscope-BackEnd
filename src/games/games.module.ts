@@ -12,5 +12,6 @@ import { DevelopersModule } from '../developers/developers.module';
   imports: [TypeOrmModule.forFeature([Game]), DevelopersModule],
   controllers: [GamesController, DeveloperGamesController],
   providers: [GamesService, SeriesService, FarmsService],
+  exports: [GamesService],
 })
 export class GamesModule {}
