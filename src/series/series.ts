@@ -55,7 +55,7 @@ export function forecastPoints(
 export type FlagClass = 'hard' | 'soft' | 'info';
 
 // days of the 7-day window a rule must fire on to be active; info rules only describe an event
-const ACTIVE_DAYS: Record<FlagClass, number> = {
+export const ACTIVE_DAYS: Record<FlagClass, number> = {
   hard: 2,
   soft: 3,
   info: Infinity,
